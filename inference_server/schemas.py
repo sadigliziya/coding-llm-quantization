@@ -1,0 +1,89 @@
+"""Request and response schemas
+
+Validation is declarative: Pydantic enforces types, ranges and rejects unknown
+fields, so a malformed request is turned into a structured error *before* the
+model is ever touched. app.py converts those validation errors into 400
+responses.
+"""
+
+from __future__ import annotations
+
+from typing import List, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from .config import ModelConfig
+
+# Default applied when a request omits temperature. Kept here so the server's
+# behaviour is explicit and easy to tune in one place. top_p / top_k have no
+# default here: when the caller omits them, model_runner leaves them out of the
+# generate() call so transformers' own defaults apply.
+DEFAULT_TEMPERATURE = 1
+
+
+class GenerationParams(BaseModel):
+    """Sampling parameters. ``max_new_tokens`` is required; the rest are
+    optional. Ranges are validated here so bad values are rejected with a 400
+    rather than crashing generation."""
+
+    # extra="forbid" -> unknown fields are rejected with a validation error
+    # (surfaced to the caller as 400). We choose rejection over silent
+    # ignoring so typos in a sweep config are caught early.
+    model_config = ConfigDict(extra="forbid")
+
+    # Required: the caller must state a token budget explicitly.
+    max_new_tokens: int = Field(gt=0)
+    # Optional. temperature falls back to DEFAULT_TEMPERATURE; top_p / top_k
+    # fall back to transformers' defaults (see model_runner.generate).
+    temperature: Optional[float] = Field(default=None, ge=0)
+    top_p: Optional[float] = Field(default=None, gt=0, le=1)
+    top_k: Optional[int] = Field(default=None, gt=0)
+
+
+class GenerateRequest(BaseModel):
+    """Input to POST /generate."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    prompt: str = Field(min_length=1, description="The coding prompt to generate from.")
+    # Required: GenerationParams itself requires max_new_tokens, so the caller
+    # must always supply generation_params with at least a token budget.
+    generation_params: GenerationParams
+
+    @field_validator("prompt")
+    @classmethod
+    def _prompt_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("prompt must not be empty or whitespace only")
+        return value
+
+
+class Message(BaseModel):
+    """One turn in the chat-format conversation."""
+
+    role: str
+    content: str
+
+
+class Performance(BaseModel):
+    """Metrics measured during generation.
+
+    Structured as a model with extra="allow" so future metrics
+    (time-to-first-token, peak GPU memory, ...) can be added without breaking
+    the contract or requiring a schema change here.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    total_generation_time_s: float
+    output_tokens: int
+    tokens_per_second: float
+
+
+class GenerateResponse(BaseModel):
+    """Output of POST /generate."""
+
+    # The fixed startup config, echoed back for bookkeeping.
+    configuration: ModelConfig
+    conversation: List[Message]
+    performance: Performance
