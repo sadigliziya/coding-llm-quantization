@@ -59,10 +59,29 @@ class GenerateRequest(BaseModel):
 
 
 class Message(BaseModel):
-    """One turn in the chat-format conversation."""
+    """One turn in the chat-format conversation.
+
+    Covers plain user/assistant turns and the two agent-loop turns:
+      * an assistant turn that *requests* tools carries ``tool_calls`` (and may
+        have empty ``content``);
+      * a ``role="tool"`` turn carries the tool's output in ``content`` and the
+        tool's ``name``.
+
+    ``extra="allow"`` keeps the shape forward-compatible with whatever a chat
+    template rounds-trips (e.g. ``tool_call_id``) without a schema change.
+    """
+
+    model_config = ConfigDict(extra="allow")
 
     role: str
-    content: str
+    # Defaults to "" so an assistant turn that only requests a tool (no prose)
+    # is still a valid Message.
+    content: str = ""
+    # Present only on assistant turns that call tools; each entry is the
+    # OpenAI-style {"type": "function", "function": {"name", "arguments"}} dict.
+    tool_calls: Optional[List[dict]] = None
+    # Present only on role="tool" turns: which tool produced this content.
+    name: Optional[str] = None
 
 
 class Performance(BaseModel):
