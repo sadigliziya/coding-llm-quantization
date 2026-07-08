@@ -158,6 +158,103 @@ def test_server_survives_a_bad_request(server_url: str) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Agent tools enabled (--tools): the tool-enabled contract, black-box.
+#
+# The test model (Qwen2.5-1.5B-Instruct) actually emits tool calls, so these go
+# beyond wiring: test_tools_agent_loop_executes_a_tool drives a real
+# generate -> tool-call -> execute -> answer round-trip through the live server.
+# The deterministic loop mechanics (termination, error handling, aggregation)
+# are covered without a model in test_agent_tools.py.
+# ---------------------------------------------------------------------------
+
+
+def test_tools_are_echoed_in_configuration(tools_server_url: str) -> None:
+    resp = _generate(
+        tools_server_url,
+        {"prompt": "Say hi.", "generation_params": {"max_new_tokens": 8}},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["configuration"]["tools"] == ["execute_python"]
+
+
+def test_tools_agent_loop_executes_a_tool(tools_server_url: str) -> None:
+    """A real end-to-end agent round-trip: the model calls execute_python, the
+    server runs it, and the tool's output appears in the conversation.
+
+    Greedy decoding (temperature=0) makes this deterministic for the prompt
+    below — Qwen2.5-1.5B reliably calls the tool with ``print(6 * 7)``.
+    """
+    resp = _generate(
+        tools_server_url,
+        {"prompt": "Use the execute_python tool to compute 6*7 by printing it, "
+                   "then tell me the result.",
+         "generation_params": {"max_new_tokens": 128, "temperature": 0}},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    conversation = body["conversation"]
+
+    # The loop ran more than one generation and invoked at least one tool.
+    perf = body["performance"]
+    assert perf["tool_calls"] >= 1
+    assert perf["model_calls"] >= 2
+
+    # There is an assistant turn requesting execute_python...
+    tool_call_turns = [
+        t for t in conversation
+        if t.get("tool_calls") and any(
+            c["function"]["name"] == "execute_python" for c in t["tool_calls"])
+    ]
+    assert tool_call_turns, conversation
+
+    # ...a tool turn carrying the real execution output (6*7 == 42)...
+    tool_turns = [t for t in conversation if t["role"] == "tool"]
+    assert tool_turns
+    assert any("42" in t["content"] for t in tool_turns), tool_turns
+
+    # ...and the conversation ends on an assistant reply.
+    assert conversation[-1]["role"] == "assistant"
+
+
+def test_tools_server_response_is_well_formed(tools_server_url: str) -> None:
+    """Every turn is well-formed and the agent-loop metrics are present and
+    internally consistent, regardless of whether a tool was called."""
+    resp = _generate(
+        tools_server_url,
+        {"prompt": "Say hello in one word.",
+         "generation_params": {"max_new_tokens": 16, "temperature": 0}},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+
+    conversation = body["conversation"]
+    assert conversation[0]["role"] == "user"
+    assert conversation[-1]["role"] == "assistant"
+    for turn in conversation:
+        assert turn["role"] in {"user", "assistant", "tool"}
+        assert isinstance(turn["content"], str)
+
+    perf = body["performance"]
+    assert perf["model_calls"] >= 1
+    assert perf["tool_calls"] >= 0
+    # A tool call implies at least one follow-up generation and a tool turn.
+    if perf["tool_calls"] > 0:
+        assert perf["model_calls"] >= 2
+        assert any(turn["role"] == "tool" for turn in conversation)
+
+
+def test_tools_server_survives_bad_request(tools_server_url: str) -> None:
+    """The tool-enabled server still rejects bad input with 400 and stays up."""
+    bad = _generate(tools_server_url, {"generation_params": {"max_new_tokens": 8}})
+    assert bad.status_code == 400
+    good = _generate(
+        tools_server_url,
+        {"prompt": "Hello.", "generation_params": {"max_new_tokens": 8}},
+    )
+    assert good.status_code == 200
+
+
+# ---------------------------------------------------------------------------
 # Readiness window: server up but model still loading
 # ---------------------------------------------------------------------------
 
@@ -165,10 +262,10 @@ def test_server_survives_a_bad_request(server_url: str) -> None:
 def test_generate_returns_503_while_loading(loading_server_url: str) -> None:
     """Before the model is ready, /health says "loading" and /generate is 503.
 
-    Best-effort: the 135M model can finish loading before the first request
-    lands (especially with a warm cache), in which case the window is gone and
-    we skip rather than flake. When we do catch it, the contract must hold: the
-    request is refused with 503 and never reaches the model.
+    Best-effort: the model can finish loading before the first request lands
+    (especially with a warm cache), in which case the window is gone and we skip
+    rather than flake. When we do catch it, the contract must hold: the request
+    is refused with 503 and never reaches the model.
     """
     health = requests.get(f"{loading_server_url}/health", timeout=10).json()
     if health["status"] != "loading":

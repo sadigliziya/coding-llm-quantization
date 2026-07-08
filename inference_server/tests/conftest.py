@@ -6,9 +6,12 @@ loading by polling ``/health``, and then talks to it over HTTP. Nothing is
 imported from the ``inference_server`` package, so the tests exercise the same
 process boundary and request/response contract the real evaluators depend on.
 
-The model is a small one (HuggingFaceTB/SmolLM2-135M-Instruct) loaded on CPU in
-float32, which is the only sane combination without a GPU: float16 generation on
-CPU is unsupported by torch.
+The model is a small, tool-calling-capable one (Qwen/Qwen2.5-1.5B-Instruct)
+loaded on CPU in bfloat16. Qwen2.5's chat template natively emits the
+<tool_call>{...}</tool_call> syntax the server parses, so the suite can exercise
+a real agent-loop round-trip (not just the wiring). bfloat16 (not float16, which
+torch can't generate with on CPU) roughly halves the memory of the two
+session-scoped servers this suite runs.
 """
 
 from __future__ import annotations
@@ -24,9 +27,9 @@ from pathlib import Path
 import pytest
 import requests
 
-MODEL_ID = "HuggingFaceTB/SmolLM2-135M-Instruct"
+MODEL_ID = "Qwen/Qwen2.5-1.5B-Instruct"
 DEVICE = "cpu"
-DTYPE = "float32"  # float16 is not supported for generation on CPU.
+DTYPE = "bfloat16"  # float16 can't generate on CPU; bfloat16 can and is lighter.
 
 # Repo root (parent of the inference_server package) — the cwd from which
 # `python -m inference_server` can import the package. This file lives at
@@ -37,7 +40,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # while on a cold cache; loading it into memory afterwards is comparatively fast.
 # Overridable so CI with a warm cache can shorten it.
 STARTUP_TIMEOUT_S = float(os.environ.get("INFERENCE_SERVER_STARTUP_TIMEOUT", "600"))
-# Generation on a 135M model on CPU with a small token budget is a few seconds.
+# A 1.5B model on CPU is a few seconds per short generation; an agent round-trip
+# (several generations + tool execution) is longer, so the default is generous.
 REQUEST_TIMEOUT_S = float(os.environ.get("INFERENCE_SERVER_REQUEST_TIMEOUT", "120"))
 
 
@@ -104,12 +108,12 @@ def _wait_until_ready(base_url: str, proc: subprocess.Popen, log_path: Path) -> 
 
 
 @contextmanager
-def _running_server(log_path: Path):
+def _running_server(log_path: Path, tools: list[str] | None = None):
     """Launch a server subprocess and clean it up. Yields (base_url, proc).
 
     Does not wait for readiness — the caller decides how long to wait, so this
     serves both the ready-for-the-session fixture and the catch-it-while-loading
-    fixture.
+    fixture. ``tools`` is passed through to ``--tools`` to enable the agent loop.
     """
     port = _free_port()
     base_url = f"http://127.0.0.1:{port}"
@@ -123,6 +127,8 @@ def _running_server(log_path: Path):
         "--host", "127.0.0.1",
         "--port", str(port),
     ]
+    if tools:
+        cmd += ["--tools", *tools]
     # Redirect stdout/stderr to a file rather than a PIPE: a PIPE whose buffer
     # fills (transformers/torch are chatty) would deadlock the subprocess. On
     # failure we surface the log so the reason is visible.
@@ -153,6 +159,22 @@ def server_url(tmp_path_factory: pytest.TempPathFactory) -> str:
     """
     log_path = tmp_path_factory.mktemp("server") / "server.log"
     with _running_server(log_path) as (base_url, proc):
+        _wait_until_ready(base_url, proc, log_path)
+        yield base_url
+
+
+@pytest.fixture(scope="session")
+def tools_server_url(tmp_path_factory: pytest.TempPathFactory) -> str:
+    """A ready server launched with the agent tools enabled (--tools).
+
+    Session-scoped like ``server_url`` so the model loads once. Used by the
+    black-box tests that assert the tool-enabled contract (config echoes the
+    tools, the agent-loop response shape holds). The small demo model won't
+    actually emit tool calls, so these assert the wiring and the graceful
+    no-tool-call path, not tool-calling itself.
+    """
+    log_path = tmp_path_factory.mktemp("tools-server") / "server.log"
+    with _running_server(log_path, tools=["execute_python"]) as (base_url, proc):
         _wait_until_ready(base_url, proc, log_path)
         yield base_url
 

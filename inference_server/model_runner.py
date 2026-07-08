@@ -6,13 +6,16 @@ request. All Hugging Face / torch specifics should be in this script
 
 from __future__ import annotations
 
+import json
 import logging
+import re
 import time
 from typing import Dict, List, Tuple
 
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
+from .agent_tools import Tool, get_tools
 from .config import ModelConfig
 from .schemas import (
     DEFAULT_TEMPERATURE,
@@ -31,6 +34,16 @@ class ModelRunner:
         self._tokenizer = None
         self._model = None
         self._ready = False
+        # Resolve configured tool names into callables once, up front. Empty
+        # unless the server was launched with --tools; empty means the agent
+        # loop degenerates to a single plain generation (the original behaviour).
+        self._tools: List[Tool] = get_tools(config.tools)
+        self._tools_by_name: Dict[str, Tool] = {t.name: t for t in self._tools}
+        # Compile the model's tool-call syntax once. Tool calls arrive as text
+        # (the tags are ordinary text, not special tokens, so they survive
+        # decode(skip_special=True)); the config's pattern is validated to
+        # compile with a single capture group holding the tool-call JSON.
+        self._tool_call_re = re.compile(config.tool_call_pattern, re.DOTALL)
 
     @property
     def is_ready(self) -> bool:
@@ -66,35 +79,140 @@ class ModelRunner:
         logger.info("Model loaded and ready.")
 
     def generate(self, prompt: str, params: GenerationParams) -> Tuple[List[Dict], Dict]:
-        """Generate a response for ``prompt``.
+        """Generate a response for ``prompt``, running the agent loop if tools
+        are configured.
 
-        Returns (conversation, performance_dict), where ``conversation`` is a
-        chat-format list of {"role", "content"} dicts ending with the
-        assistant's reply. Returning the whole conversation (rather than just
-        the assistant text) is what a future agent loop needs: it can run
-        several generate/tool turns and accumulate them here before returning.
+        Returns (conversation, performance_dict). ``conversation`` is a
+        chat-format list of message dicts. Without tools it is simply
+        ``[user, assistant]``. With tools it also contains the intermediate
+        turns: an assistant turn carrying ``tool_calls`` and a ``role="tool"``
+        turn carrying each tool's output — so the full trace of what the agent
+        did is visible to the caller.
+
+        The loop is: generate -> parse tool calls -> run tools -> append results
+        -> generate again, until the model answers without calling a tool (or
+        config.max_tool_iterations is hit, after which one final tool-free turn
+        is forced so the conversation ends on an assistant reply).
 
         Raises on any generation failure; the HTTP layer catches that and
-        returns a generic 500.
+        returns a generic 500. Tool *execution* failures do not raise — they are
+        fed back to the model as the tool's output so it can recover.
         """
         if not self._ready:
             # the HTTP layer should already guards this, but keep the
             # invariant local too.
             raise RuntimeError("generate() called before model was loaded")
 
-        # Format the prompt with the model's own chat template so we respect
-        # whatever role markers / system prompt the model expects. return_dict
-        # gives us a BatchEncoding (input_ids + attention_mask) that we splat
-        # into generate(); passing the attention mask is the correct way to
-        # call generate() and avoids the "no attention mask set" warning.
-        messages = [{"role": "user", "content": prompt}]
+        # Only advertise tools to the template when we actually have some; a
+        # None here keeps the no-tools path byte-for-byte the original prompt.
+        tools_schema = [t.json_schema() for t in self._tools] or None
+
+        messages: List[Dict] = [{"role": "user", "content": prompt}]
+        total_time = 0.0
+        total_tokens = 0
+        model_calls = 0
+        tool_calls_made = 0
+
+        for _ in range(self.config.max_tool_iterations + 1):
+            text, n_new, elapsed = self._generate_once(messages, params, tools_schema)
+            total_time += elapsed
+            total_tokens += n_new
+            model_calls += 1
+
+            # Parsing only makes sense when tools exist; otherwise a reply that
+            # happens to contain a <tool_call>-looking string is just text.
+            content, calls = (
+                _parse_tool_calls(text, self._tool_call_re) if self._tools else (text, [])
+            )
+
+            if not calls:
+                messages.append({"role": "assistant", "content": content})
+                break
+
+            # Assistant turn that requests tools: keep any prose it produced in
+            # `content` and the structured calls in `tool_calls` (OpenAI shape,
+            # which the chat template round-trips on the next iteration).
+            messages.append({
+                "role": "assistant",
+                "content": content,
+                "tool_calls": [
+                    {"type": "function",
+                     "function": {"name": c["name"], "arguments": c["arguments"]}}
+                    for c in calls
+                ],
+            })
+            for c in calls:
+                result = self._run_tool(c["name"], c["arguments"])
+                tool_calls_made += 1
+                messages.append({"role": "tool", "name": c["name"], "content": result})
+        else:
+            # Loop ran the full budget still asking for tools. Force one last
+            # turn with tools withheld so the model has to commit to an answer.
+            logger.warning("Agent hit max_tool_iterations=%d; forcing a final answer",
+                           self.config.max_tool_iterations)
+            text, n_new, elapsed = self._generate_once(messages, params, None)
+            total_time += elapsed
+            total_tokens += n_new
+            model_calls += 1
+            messages.append({"role": "assistant", "content": text})
+
+        performance = {
+            "total_generation_time_s": total_time,
+            "output_tokens": total_tokens,
+            "tokens_per_second": (total_tokens / total_time) if total_time > 0 else 0.0,
+            # Agent-loop metrics: how many model generations ran and how many
+            # tool invocations happened. Both are 1/0 for a plain no-tools call.
+            "model_calls": model_calls,
+            "tool_calls": tool_calls_made,
+            # Future metrics (time_to_first_token_s, peak_gpu_memory_mb, ...)
+            # are added to this dict without changing the response contract.
+        }
+        return messages, performance
+
+    def _generate_once(
+        self, messages: List[Dict], params: GenerationParams, tools_schema
+    ) -> Tuple[str, int, float]:
+        """Run one model generation over ``messages`` and return
+        (decoded_text, new_token_count, elapsed_seconds).
+
+        This is the single-turn primitive the agent loop calls repeatedly.
+        """
+        # Format the conversation with the model's own chat template so we
+        # respect whatever role markers / system prompt / tool syntax the model
+        # expects. return_dict gives us a BatchEncoding (input_ids +
+        # attention_mask) that we splat into generate(); passing the attention
+        # mask is the correct way to call generate() and avoids the "no
+        # attention mask set" warning.
+        template_kwargs = {"tools": tools_schema} if tools_schema else {}
         inputs = self._tokenizer.apply_chat_template(
             messages,
             add_generation_prompt=True,
             return_tensors="pt",
             return_dict=True,
+            **template_kwargs,
         ).to(self.config.device)
 
+        gen_kwargs = self._build_gen_kwargs(params)
+
+        # NOTE: KV-cache-eviction extension point. A future iteration wires
+        # self.config.kv_cache_eviction into the generate() call here (e.g. a
+        # custom cache implementation or generation-time hooks). For now we use
+        # the default full KV cache.
+
+        start = time.perf_counter()
+        with torch.no_grad():
+            output_ids = self._model.generate(**inputs, **gen_kwargs)
+        elapsed = time.perf_counter() - start
+
+        # Only decode the newly generated tokens, not the prompt.
+        prompt_len = inputs["input_ids"].shape[-1]
+        new_token_ids = output_ids[0][prompt_len:]
+        n_new = int(new_token_ids.shape[-1])
+        text = self._tokenizer.decode(new_token_ids, skip_special_tokens=True)
+        return text, n_new, elapsed
+
+    def _build_gen_kwargs(self, params: GenerationParams) -> Dict:
+        """Translate the request's GenerationParams into generate() kwargs."""
         # max_new_tokens is required by the request schema, so it is always set.
         gen_kwargs = {
             "max_new_tokens": params.max_new_tokens,
@@ -114,33 +232,76 @@ class ModelRunner:
                 gen_kwargs["top_k"] = params.top_k
         else:
             gen_kwargs["do_sample"] = False
+        return gen_kwargs
 
-        # NOTE: KV-cache-eviction extension point. A future iteration wires
-        # self.config.kv_cache_eviction into the generate() call here (e.g. a
-        # custom cache implementation or generation-time hooks). For now we use
-        # the default full KV cache.
+    def _run_tool(self, name: str, arguments: Dict) -> str:
+        """Execute a parsed tool call, returning its output as a string.
 
-        start = time.perf_counter()
-        with torch.no_grad():
-            output_ids = self._model.generate(**inputs, **gen_kwargs)
-        elapsed = time.perf_counter() - start
+        Never raises: an unknown tool, bad arguments, or a tool that throws all
+        become an error string that is handed back to the model as the tool's
+        result, so the agent can read the failure and adapt on its next turn.
+        """
+        tool = self._tools_by_name.get(name)
+        if tool is None:
+            return f"Error: unknown tool '{name}'."
+        try:
+            result = tool.func(**arguments)
+        except TypeError as exc:
+            # Almost always wrong/missing arguments for the callable.
+            return f"Error: invalid arguments for tool '{name}': {exc}"
+        except Exception as exc:  # noqa: BLE001 - report to the model, don't kill the loop
+            logger.exception("Tool '%s' raised", name)
+            return f"Error: tool '{name}' failed: {exc}"
+        return result if isinstance(result, str) else str(result)
 
-        # Only decode the newly generated tokens, not the prompt.
-        prompt_len = inputs["input_ids"].shape[-1]
-        new_token_ids = output_ids[0][prompt_len:]
-        output_tokens = int(new_token_ids.shape[-1])
-        text = self._tokenizer.decode(new_token_ids, skip_special_tokens=True)
 
-        # Append the assistant reply to the conversation. A future agent loop
-        # would instead loop here (generate -> parse tool call -> run tool ->
-        # append result -> generate again), growing this same list.
-        conversation = messages + [{"role": "assistant", "content": text}]
+def _parse_tool_calls(text: str, tool_call_re: "re.Pattern") -> Tuple[str, List[Dict]]:
+    """Split model output into (assistant_content, tool_calls).
 
-        performance = {
-            "total_generation_time_s": elapsed,
-            "output_tokens": output_tokens,
-            "tokens_per_second": (output_tokens / elapsed) if elapsed > 0 else 0.0,
-            # Future metrics (time_to_first_token_s, peak_gpu_memory_mb, ...)
-            # are added to this dict without changing the response contract.
-        }
-        return conversation, performance
+    ``tool_calls`` is a list of ``{"name", "arguments"}`` dicts, empty when the
+    model isn't calling a tool — in which case ``assistant_content`` is the
+    whole text and the caller treats the turn as a final answer.
+
+    ``tool_call_re`` is the model's tool-call syntax (from the config), a
+    compiled regex whose group(1) is the tool-call JSON. Recognises one or more
+    such blocks, and falls back to a bare top-level JSON object with a ``name``
+    field for models that omit the wrapper. Malformed blocks are ignored rather
+    than erroring: a half-formed call is treated as plain text.
+    """
+    matches = list(tool_call_re.finditer(text))
+    if matches:
+        calls = _decode_calls(m.group(1) for m in matches)
+        if calls:
+            content = tool_call_re.sub("", text).strip()
+            return content, calls
+        return text, []
+
+    # Fallback: some models emit a bare JSON object with no wrapping tags.
+    stripped = text.strip()
+    if stripped.startswith("{") and '"name"' in stripped:
+        calls = _decode_calls([stripped])
+        if calls:
+            return "", calls
+    return text, []
+
+
+def _decode_calls(blobs) -> List[Dict]:
+    """Parse tool-call JSON blobs into normalised {"name", "arguments"} dicts.
+
+    Accepts ``arguments`` or ``parameters`` for the args object (both appear in
+    the wild); silently drops any blob that isn't a JSON object with a string
+    ``name`` and a dict of arguments.
+    """
+    calls: List[Dict] = []
+    for blob in blobs:
+        try:
+            obj = json.loads(blob)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        name = obj.get("name")
+        args = obj.get("arguments", obj.get("parameters", {}))
+        if isinstance(name, str) and isinstance(args, dict):
+            calls.append({"name": name, "arguments": args})
+    return calls
