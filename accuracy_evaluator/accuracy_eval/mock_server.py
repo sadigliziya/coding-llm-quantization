@@ -19,6 +19,7 @@ from __future__ import annotations
 import time
 
 from .contract import Problem, Request, Response
+from .extract import defines_entry_point
 from .prompts import build_prompt
 
 
@@ -35,11 +36,15 @@ class MockInferenceServer:
 
     @staticmethod
     def _materialize(p: Problem) -> str:
-        """HumanEval canonical is a body to append under the signature; MBPP
-        canonical is already a full function. Normalize to a full function."""
-        if p.dataset == "humaneval":
-            return p.prompt + p.canonical_solution
-        return p.canonical_solution
+        """Normalize a canonical solution to a full, runnable function.
+
+        HumanEval-style canonical solutions (HumanEval and HumanEval+) are just a
+        body to append under the prompt's signature; MBPP-style ones are already a
+        complete function. Detect which by checking whether the canonical already
+        defines the entry point, so this stays correct as new datasets are added."""
+        if defines_entry_point(p.canonical_solution, p.entry_point):
+            return p.canonical_solution
+        return p.prompt + p.canonical_solution
 
     def generate(self, request: Request) -> Response:
         t0 = time.perf_counter()

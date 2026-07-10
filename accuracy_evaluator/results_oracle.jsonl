@@ -4,3 +4,11 @@
 {"config_id": "mock-oracle", "dataset": "mbpp", "task_id": "Mbpp/1", "sample_idx": 0, "passed": true, "error_type": "passed", "detail": "", "prompt_version": "v1"}
 {"config_id": "mock-oracle", "dataset": "mbpp", "task_id": "Mbpp/2", "sample_idx": 0, "passed": true, "error_type": "passed", "detail": "", "prompt_version": "v1"}
 {"config_id": "mock-oracle", "dataset": "mbpp", "task_id": "Mbpp/3", "sample_idx": 0, "passed": true, "error_type": "passed", "detail": "", "prompt_version": "v1"}
+{"config_id": "mock-oracle", "dataset": "humaneval_plus", "task_id": "HumanEval/0", "sample_idx": 0, "passed": true, "error_type": "passed", "detail": "", "prompt_version": "v1"}
+{"config_id": "mock-oracle", "dataset": "humaneval_plus", "task_id": "HumanEval/2", "sample_idx": 0, "passed": true, "error_type": "passed", "detail": "", "prompt_version": "v1"}
+{"config_id": "mock-oracle", "dataset": "humaneval_plus", "task_id": "HumanEval/3", "sample_idx": 0, "passed": true, "error_type": "passed", "detail": "", "prompt_version": "v1"}
+{"config_id": "mock-oracle", "dataset": "humaneval_plus", "task_id": "HumanEval/4", "sample_idx": 0, "passed": true, "error_type": "passed", "detail": "", "prompt_version": "v1"}
+{"config_id": "mock-oracle", "dataset": "mbpp_plus", "task_id": "Mbpp/11", "sample_idx": 0, "passed": true, "error_type": "passed", "detail": "", "prompt_version": "v1"}
+{"config_id": "mock-oracle", "dataset": "mbpp_plus", "task_id": "Mbpp/12", "sample_idx": 0, "passed": true, "error_type": "passed", "detail": "", "prompt_version": "v1"}
+{"config_id": "mock-oracle", "dataset": "mbpp_plus", "task_id": "Mbpp/13", "sample_idx": 0, "passed": true, "error_type": "passed", "detail": "", "prompt_version": "v1"}
+{"config_id": "mock-oracle", "dataset": "mbpp_plus", "task_id": "Mbpp/14", "sample_idx": 0, "passed": true, "error_type": "passed", "detail": "", "prompt_version": "v1"}

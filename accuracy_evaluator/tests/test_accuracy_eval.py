@@ -14,7 +14,14 @@ model are required. The three mock modes exercise the full taxonomy:
 import unittest
 
 from accuracy_eval.contract import Problem, Request, Response, last_assistant_message
-from accuracy_eval.datasets_loader import load_all, load_humaneval, load_mbpp
+from accuracy_eval.datasets_loader import (
+    LOADERS,
+    load_all,
+    load_humaneval,
+    load_humaneval_plus,
+    load_mbpp,
+    load_mbpp_plus,
+)
 from accuracy_eval.extract import defines_entry_point, extract_code
 from accuracy_eval.grader import grade
 from accuracy_eval.metrics import aggregate_pass_at_k, pass_at_k
@@ -143,6 +150,27 @@ class TestLoaders(unittest.TestCase):
         self.assertGreater(len(probs), 0)
         self.assertTrue(all(isinstance(p.task_id, str) for p in probs))
         self.assertTrue(all(p.dataset == "mbpp" for p in probs))
+
+    def test_humaneval_plus_sample_loads(self):
+        probs = load_humaneval_plus()
+        self.assertGreater(len(probs), 0)
+        self.assertTrue(all(p.dataset == "humaneval_plus" for p in probs))
+        self.assertTrue(all(p.entry_point for p in probs))
+        self.assertTrue(all("check(" in p.test_code for p in probs))
+
+    def test_mbpp_plus_sample_loads_and_normalizes_task_id(self):
+        probs = load_mbpp_plus()
+        self.assertGreater(len(probs), 0)
+        self.assertTrue(all(isinstance(p.task_id, str) for p in probs))
+        self.assertTrue(all(p.dataset == "mbpp_plus" for p in probs))
+
+    def test_load_all_covers_every_registered_dataset(self):
+        datasets = {p.dataset for p in load_all()}
+        self.assertEqual(datasets, set(LOADERS))
+
+    def test_limit_is_respected_per_loader(self):
+        for load in LOADERS.values():
+            self.assertLessEqual(len(load(limit=1)), 1)
 
 
 # --------------------------------------------------------------------------- #

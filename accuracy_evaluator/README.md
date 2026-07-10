@@ -8,7 +8,7 @@ strategy behind it.
 ## The idea in one picture
 
 ```
-Problem (HumanEval / MBPP)
+Problem (HumanEval / MBPP / HumanEval+ / MBPP+)
    -> build_prompt        (versioned instruction prompt)
    -> server.generate()   <-- the ONLY coupling: Request in, Response out
    -> extract_code        (pull runnable code out of the chat reply)
@@ -38,9 +38,11 @@ The evaluator lives in the `accuracy_eval/` package; `run_demo.py` and `tests/`
 sit at the project root.
 
 - `accuracy_eval/contract.py`     — Problem schema + Request/Response + InferenceServer protocol
-- `accuracy_eval/datasets_loader.py` — HumanEval + sanitized MBPP -> one common schema
-  (real HF loader, with an **offline bundled sample** fallback in `accuracy_eval/data/`
-  so it runs anywhere with no network and no `datasets` install)
+- `accuracy_eval/datasets_loader.py` — HumanEval, sanitized MBPP, and the EvalPlus
+  variants **HumanEval+ / MBPP+** -> one common schema (real HF loader, with an
+  **offline bundled sample** fallback in `accuracy_eval/data/` so it runs anywhere with
+  no network and no `datasets` install). Datasets are registered in `LOADERS`; `load_all`
+  iterates it, so adding a benchmark is one entry.
 - `accuracy_eval/prompts.py`      — versioned instruction-style prompt builder
 - `accuracy_eval/extract.py`      — robust code extraction (markdown fences, entry-point check)
 - `accuracy_eval/sandbox.py`      — subprocess sandbox with timeout
@@ -74,9 +76,11 @@ off-by-one" instead of just reporting a single number.
 
 - **Metric**: temperature-0 greedy **pass@1** as the primary number; pass@k as
   secondary. What sampling budget (n) can the server afford for pass@k?
-- **Test suites**: adopt **EvalPlus** (HumanEval+/MBPP+) — its tests are much
-  stronger than the base benchmarks, and its sandbox is battle-tested for
-  running untrusted model code. Grading is already a pluggable seam for this.
+- **Test suites**: **EvalPlus** (HumanEval+/MBPP+) loaders are now wired in
+  (`humaneval_plus` / `mbpp_plus`) with offline samples carrying the stronger,
+  edge-case-heavy tests. Still open: routing *grading* to EvalPlus's own
+  battle-tested sandbox for running untrusted model code — grading is already a
+  pluggable seam for this.
 - **Other language**: use **MultiPL-E** (transpiles the same problems to ~18
   languages) if time allows — Python-first, one extra language as a stretch goal.
 

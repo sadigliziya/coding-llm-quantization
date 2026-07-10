@@ -4,3 +4,11 @@
 {"config_id": "mock-buggy", "dataset": "mbpp", "task_id": "Mbpp/1", "sample_idx": 0, "passed": false, "error_type": "wrong_answer", "detail": "AssertionError", "prompt_version": "v1"}
 {"config_id": "mock-buggy", "dataset": "mbpp", "task_id": "Mbpp/2", "sample_idx": 0, "passed": false, "error_type": "wrong_answer", "detail": "AssertionError", "prompt_version": "v1"}
 {"config_id": "mock-buggy", "dataset": "mbpp", "task_id": "Mbpp/3", "sample_idx": 0, "passed": false, "error_type": "wrong_answer", "detail": "AssertionError", "prompt_version": "v1"}
+{"config_id": "mock-buggy", "dataset": "humaneval_plus", "task_id": "HumanEval/0", "sample_idx": 0, "passed": false, "error_type": "wrong_answer", "detail": "AssertionError", "prompt_version": "v1"}
+{"config_id": "mock-buggy", "dataset": "humaneval_plus", "task_id": "HumanEval/2", "sample_idx": 0, "passed": false, "error_type": "runtime_error", "detail": "TypeError: unsupported operand type(s) for -: 'NoneType' and 'float'", "prompt_version": "v1"}
+{"config_id": "mock-buggy", "dataset": "humaneval_plus", "task_id": "HumanEval/3", "sample_idx": 0, "passed": false, "error_type": "wrong_answer", "detail": "AssertionError", "prompt_version": "v1"}
+{"config_id": "mock-buggy", "dataset": "humaneval_plus", "task_id": "HumanEval/4", "sample_idx": 0, "passed": false, "error_type": "wrong_answer", "detail": "AssertionError", "prompt_version": "v1"}
+{"config_id": "mock-buggy", "dataset": "mbpp_plus", "task_id": "Mbpp/11", "sample_idx": 0, "passed": false, "error_type": "wrong_answer", "detail": "AssertionError", "prompt_version": "v1"}
+{"config_id": "mock-buggy", "dataset": "mbpp_plus", "task_id": "Mbpp/12", "sample_idx": 0, "passed": false, "error_type": "wrong_answer", "detail": "AssertionError", "prompt_version": "v1"}
+{"config_id": "mock-buggy", "dataset": "mbpp_plus", "task_id": "Mbpp/13", "sample_idx": 0, "passed": false, "error_type": "wrong_answer", "detail": "AssertionError", "prompt_version": "v1"}
+{"config_id": "mock-buggy", "dataset": "mbpp_plus", "task_id": "Mbpp/14", "sample_idx": 0, "passed": false, "error_type": "wrong_answer", "detail": "AssertionError", "prompt_version": "v1"}
