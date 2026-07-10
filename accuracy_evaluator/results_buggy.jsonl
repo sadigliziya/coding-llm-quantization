@@ -1,0 +1,6 @@
+{"config_id": "mock-buggy", "dataset": "humaneval", "task_id": "HumanEval/0", "sample_idx": 0, "passed": false, "error_type": "wrong_answer", "detail": "AssertionError", "prompt_version": "v1"}
+{"config_id": "mock-buggy", "dataset": "humaneval", "task_id": "HumanEval/1", "sample_idx": 0, "passed": false, "error_type": "wrong_answer", "detail": "AssertionError", "prompt_version": "v1"}
+{"config_id": "mock-buggy", "dataset": "humaneval", "task_id": "HumanEval/2", "sample_idx": 0, "passed": false, "error_type": "wrong_answer", "detail": "AssertionError", "prompt_version": "v1"}
+{"config_id": "mock-buggy", "dataset": "mbpp", "task_id": "Mbpp/1", "sample_idx": 0, "passed": false, "error_type": "wrong_answer", "detail": "AssertionError", "prompt_version": "v1"}
+{"config_id": "mock-buggy", "dataset": "mbpp", "task_id": "Mbpp/2", "sample_idx": 0, "passed": false, "error_type": "wrong_answer", "detail": "AssertionError", "prompt_version": "v1"}
+{"config_id": "mock-buggy", "dataset": "mbpp", "task_id": "Mbpp/3", "sample_idx": 0, "passed": false, "error_type": "wrong_answer", "detail": "AssertionError", "prompt_version": "v1"}
