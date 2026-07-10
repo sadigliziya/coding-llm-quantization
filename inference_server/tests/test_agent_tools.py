@@ -1,0 +1,392 @@
+"""Fast, deterministic unit tests for the agent-tools layer.
+
+Unlike test_inference_server.py (black-box, launches a real model), these import
+the package directly and need no model — the tool registry, the Python-execution
+tool, config wiring, and the tool-call parser are all pure logic. They run in
+well under a second.
+
+The parser tests import ``inference_server.model_runner``, which pulls in torch;
+that import is done lazily inside those tests so the tool/config tests still run
+in an environment without torch installed.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from inference_server import agent_tools
+from inference_server.config import ModelConfig, build_arg_parser, config_from_args
+
+
+# ---------------------------------------------------------------------------
+# Registry + resolution
+# ---------------------------------------------------------------------------
+
+
+def test_execute_python_is_registered():
+    names = agent_tools.available_tool_names()
+    assert "execute_python" in names
+
+
+def test_get_tools_resolves_in_order():
+    tools = agent_tools.get_tools(["execute_python"])
+    assert [t.name for t in tools] == ["execute_python"]
+    assert tools[0].func is agent_tools.execute_python
+
+
+def test_get_tools_rejects_unknown():
+    with pytest.raises(ValueError, match="Unknown tool"):
+        agent_tools.get_tools(["definitely_not_a_tool"])
+
+
+def test_get_tools_resolves_multiple_preserving_order():
+    tools = agent_tools.get_tools(["check_python_syntax", "execute_python"])
+    assert [t.name for t in tools] == ["check_python_syntax", "execute_python"]
+
+
+def test_json_schema_is_openai_function_shape():
+    schema = agent_tools.AVAILABLE_TOOLS["execute_python"].json_schema()
+    assert schema["type"] == "function"
+    fn = schema["function"]
+    assert fn["name"] == "execute_python"
+    assert fn["description"]
+    assert fn["parameters"]["required"] == ["code"]
+    assert fn["parameters"]["properties"]["code"]["type"] == "string"
+
+
+# ---------------------------------------------------------------------------
+# execute_python behaviour
+# ---------------------------------------------------------------------------
+
+
+def test_execute_python_returns_stdout():
+    assert agent_tools.execute_python("print(6 * 7)") == "42"
+
+
+def test_execute_python_reports_errors_without_raising():
+    out = agent_tools.execute_python("raise ValueError('boom')")
+    assert "ValueError: boom" in out
+    assert "exited with code" in out
+
+
+def test_execute_python_no_output_is_marked():
+    assert agent_tools.execute_python("x = 1") == "[no output]"
+
+
+def test_execute_python_times_out(monkeypatch):
+    # Shrink the ceiling so the test is fast rather than waiting 30s.
+    monkeypatch.setattr(agent_tools, "DEFAULT_EXECUTION_TIMEOUT_S", 1)
+    out = agent_tools.execute_python("while True: pass")
+    assert "timed out" in out
+
+
+def test_execute_python_runs_in_a_separate_process():
+    # A snippet that would kill the interpreter must not affect the test process.
+    out = agent_tools.execute_python("import sys; sys.exit(3)")
+    assert "exited with code 3" in out
+
+
+# ---------------------------------------------------------------------------
+# check_python_syntax behaviour
+# ---------------------------------------------------------------------------
+
+
+def test_check_syntax_is_registered():
+    assert "check_python_syntax" in agent_tools.available_tool_names()
+
+
+def test_check_syntax_accepts_valid_code():
+    assert agent_tools.check_python_syntax("x = 1\nprint(x)") == "Syntax OK: no errors found."
+
+
+def test_check_syntax_reports_error_with_location():
+    out = agent_tools.check_python_syntax("def f(:\n    pass")
+    assert out.startswith("SyntaxError:")
+    assert "line 1" in out
+
+
+def test_check_syntax_reports_correct_line_number():
+    out = agent_tools.check_python_syntax("x = 1\ny = = 2")
+    assert "line 2" in out
+
+
+def test_check_syntax_does_not_execute_code():
+    # Both are syntactically valid but would raise/print if actually run;
+    # returning OK proves the tool only parses, never executes.
+    assert agent_tools.check_python_syntax("undefined_name()") == "Syntax OK: no errors found."
+    assert agent_tools.check_python_syntax("print(1 / 0)") == "Syntax OK: no errors found."
+
+
+def test_check_syntax_handles_unparseable_source():
+    out = agent_tools.check_python_syntax("x = 1\x00")
+    assert out.startswith("Error:")
+
+
+# ---------------------------------------------------------------------------
+# Config wiring: tools are validated and echoed like the rest of the config
+# ---------------------------------------------------------------------------
+
+
+def test_config_defaults_to_no_tools():
+    config = ModelConfig(model_id="some/model")
+    assert config.tools == []
+
+
+def test_config_accepts_known_tools():
+    config = ModelConfig(model_id="some/model", tools=["execute_python"])
+    assert config.tools == ["execute_python"]
+
+
+def test_config_rejects_unknown_tools():
+    with pytest.raises(ValueError, match="unknown tool"):
+        ModelConfig(model_id="some/model", tools=["bogus"])
+
+
+def test_cli_parses_tools_argument():
+    parser = build_arg_parser()
+    args = parser.parse_args(
+        ["--model-id", "some/model", "--tools", "execute_python"]
+    )
+    config = config_from_args(args)
+    assert config.tools == ["execute_python"]
+
+
+def test_cli_defaults_tools_to_empty():
+    parser = build_arg_parser()
+    args = parser.parse_args(["--model-id", "some/model"])
+    assert config_from_args(args).tools == []
+
+
+def test_config_agent_loop_defaults():
+    config = ModelConfig(model_id="some/model")
+    assert config.max_tool_iterations >= 1
+    assert config.tool_call_pattern  # a non-empty default pattern
+
+
+def test_config_rejects_non_positive_max_tool_iterations():
+    with pytest.raises(ValueError):
+        ModelConfig(model_id="some/model", max_tool_iterations=0)
+
+
+def test_config_rejects_uncompilable_tool_call_pattern():
+    with pytest.raises(ValueError, match="not a valid regex"):
+        ModelConfig(model_id="some/model", tool_call_pattern="(unclosed")
+
+
+def test_config_rejects_tool_call_pattern_without_capture_group():
+    with pytest.raises(ValueError, match="capture group"):
+        ModelConfig(model_id="some/model", tool_call_pattern="<tool_call>.*</tool_call>")
+
+
+def test_config_accepts_custom_tool_call_pattern():
+    config = ModelConfig(
+        model_id="some/model", tool_call_pattern=r"\[TOOL\](.*?)\[/TOOL\]"
+    )
+    assert config.tool_call_pattern == r"\[TOOL\](.*?)\[/TOOL\]"
+
+
+def test_cli_parses_agent_loop_arguments():
+    parser = build_arg_parser()
+    args = parser.parse_args([
+        "--model-id", "some/model",
+        "--max-tool-iterations", "3",
+        "--tool-call-pattern", r"\[TOOL\](.*?)\[/TOOL\]",
+    ])
+    config = config_from_args(args)
+    assert config.max_tool_iterations == 3
+    assert config.tool_call_pattern == r"\[TOOL\](.*?)\[/TOOL\]"
+
+
+# ---------------------------------------------------------------------------
+# Tool-call parser (imports model_runner -> torch; done lazily)
+# ---------------------------------------------------------------------------
+
+
+def _parse():
+    """Return the parser bound to the default (Qwen/Hermes) tool-call pattern."""
+    import re
+
+    from inference_server.config import DEFAULT_TOOL_CALL_PATTERN
+    from inference_server.model_runner import _parse_tool_calls
+
+    pattern = re.compile(DEFAULT_TOOL_CALL_PATTERN, re.DOTALL)
+    return lambda text: _parse_tool_calls(text, pattern)
+
+
+def test_parse_plain_text_is_not_a_tool_call():
+    content, calls = _parse()("The answer is 42.")
+    assert calls == []
+    assert content == "The answer is 42."
+
+
+def test_parse_tool_call_tags():
+    text = 'reasoning\n<tool_call>\n{"name": "execute_python", "arguments": {"code": "print(1)"}}\n</tool_call>'
+    content, calls = _parse()(text)
+    assert content == "reasoning"
+    assert calls == [{"name": "execute_python", "arguments": {"code": "print(1)"}}]
+
+
+def test_parse_multiple_tool_calls():
+    text = '<tool_call>{"name":"a","arguments":{}}</tool_call><tool_call>{"name":"b","arguments":{"x":1}}</tool_call>'
+    _, calls = _parse()(text)
+    assert calls == [
+        {"name": "a", "arguments": {}},
+        {"name": "b", "arguments": {"x": 1}},
+    ]
+
+
+def test_parse_bare_json_object():
+    content, calls = _parse()('{"name": "a", "arguments": {"y": 2}}')
+    assert content == ""
+    assert calls == [{"name": "a", "arguments": {"y": 2}}]
+
+
+def test_parse_accepts_parameters_alias():
+    _, calls = _parse()('<tool_call>{"name":"a","parameters":{"y":2}}</tool_call>')
+    assert calls == [{"name": "a", "arguments": {"y": 2}}]
+
+
+def test_parse_malformed_call_is_treated_as_text():
+    text = "<tool_call>{not valid json}</tool_call>"
+    content, calls = _parse()(text)
+    assert calls == []
+    assert content == text
+
+
+def test_parse_json_looking_prose_is_not_a_call():
+    # A bare object without a "name" field must not be mistaken for a call.
+    content, calls = _parse()('Here is code: {"foo": 1} done')
+    assert calls == []
+    assert content == 'Here is code: {"foo": 1} done'
+
+
+def test_parse_honours_a_custom_pattern():
+    # A model with different tool-call syntax is supported by configuring the
+    # pattern; the parser is pattern-agnostic.
+    import re
+
+    from inference_server.model_runner import _parse_tool_calls
+
+    pattern = re.compile(r"\[TOOL\]\s*(.*?)\s*\[/TOOL\]", re.DOTALL)
+    content, calls = _parse_tool_calls(
+        '[TOOL]{"name": "a", "arguments": {"x": 1}}[/TOOL]', pattern
+    )
+    assert content == ""
+    assert calls == [{"name": "a", "arguments": {"x": 1}}]
+
+
+# ---------------------------------------------------------------------------
+# Agent loop: drive generate() with a scripted per-turn model output so the
+# loop mechanics (tool turns, aggregation, termination) are tested without a
+# real model. _generate_once is the single-turn primitive; we replace it with a
+# canned script of (text, new_tokens, elapsed_seconds).
+# ---------------------------------------------------------------------------
+
+
+def _runner(tools):
+    from inference_server.config import ModelConfig
+    from inference_server.model_runner import ModelRunner
+
+    runner = ModelRunner(ModelConfig(model_id="stub/model", device="cpu", tools=tools))
+    runner._ready = True  # skip the real load()
+    return runner
+
+
+def _script(runner, turns):
+    """Make _generate_once return each (text, tokens, seconds) turn in order."""
+    scripted = iter(turns)
+
+    def fake(messages, params, tools_schema):
+        return next(scripted)
+
+    runner._generate_once = fake  # type: ignore[method-assign]
+
+
+def _params():
+    from inference_server.schemas import GenerationParams
+
+    return GenerationParams(max_new_tokens=16)
+
+
+def test_loop_no_tools_is_single_turn():
+    runner = _runner(tools=[])
+    _script(runner, [("hello there", 3, 0.5)])
+    conversation, perf = runner.generate("hi", _params())
+
+    assert [m["role"] for m in conversation] == ["user", "assistant"]
+    assert conversation[-1]["content"] == "hello there"
+    assert perf["model_calls"] == 1
+    assert perf["tool_calls"] == 0
+    assert perf["output_tokens"] == 3
+
+
+def test_loop_runs_tool_then_answers():
+    runner = _runner(tools=["execute_python"])
+    tool_turn = '<tool_call>{"name": "execute_python", "arguments": {"code": "print(6*7)"}}</tool_call>'
+    _script(runner, [(tool_turn, 10, 1.0), ("The answer is 42.", 5, 0.5)])
+
+    conversation, perf = runner.generate("what is 6*7?", _params())
+
+    assert [m["role"] for m in conversation] == ["user", "assistant", "tool", "assistant"]
+    # The assistant tool-call turn carries the structured call...
+    assistant_call = conversation[1]
+    assert assistant_call["tool_calls"][0]["function"]["name"] == "execute_python"
+    # ...the tool turn carries the real execution output...
+    assert conversation[2]["name"] == "execute_python"
+    assert conversation[2]["content"] == "42"
+    # ...and the final turn is the plain answer.
+    assert conversation[3]["content"] == "The answer is 42."
+
+    # Metrics aggregate across both generations.
+    assert perf["model_calls"] == 2
+    assert perf["tool_calls"] == 1
+    assert perf["output_tokens"] == 15
+    assert perf["total_generation_time_s"] == pytest.approx(1.5)
+
+
+def test_loop_forces_final_answer_when_budget_exhausted():
+    runner = _runner(tools=["execute_python"])
+    limit = runner.config.max_tool_iterations
+    tool_turn = '<tool_call>{"name": "execute_python", "arguments": {"code": "print(1)"}}</tool_call>'
+    # Always ask for a tool: one more turn than the loop budget, so the forced
+    # final tool-free turn is what terminates it.
+    turns = [(tool_turn, 1, 0.1)] * (limit + 1) + [("final", 1, 0.1)]
+    _script(runner, turns)
+
+    conversation, perf = runner.generate("loop", _params())
+
+    assert conversation[-1] == {"role": "assistant", "content": "final"}
+    # limit+1 tool-calling turns + 1 forced answer.
+    assert perf["model_calls"] == limit + 2
+    assert perf["tool_calls"] == limit + 1
+
+
+def test_loop_respects_configured_max_tool_iterations():
+    """A smaller max_tool_iterations shortens the loop before the forced answer."""
+    from inference_server.config import ModelConfig
+    from inference_server.model_runner import ModelRunner
+
+    runner = ModelRunner(ModelConfig(
+        model_id="stub/model", device="cpu",
+        tools=["execute_python"], max_tool_iterations=1,
+    ))
+    runner._ready = True
+    tool_turn = '<tool_call>{"name": "execute_python", "arguments": {"code": "print(1)"}}</tool_call>'
+    _script(runner, [(tool_turn, 1, 0.1), (tool_turn, 1, 0.1), ("final", 1, 0.1)])
+
+    conversation, perf = runner.generate("loop", _params())
+    assert conversation[-1] == {"role": "assistant", "content": "final"}
+    # 1 iteration (+1 loop head) tool turns, then the forced final turn = 3.
+    assert perf["model_calls"] == 3
+    assert perf["tool_calls"] == 2
+
+
+def test_loop_reports_tool_errors_back_into_conversation():
+    runner = _runner(tools=["execute_python"])
+    bad_call = '<tool_call>{"name": "no_such_tool", "arguments": {}}</tool_call>'
+    _script(runner, [(bad_call, 5, 0.1), ("recovered", 2, 0.1)])
+
+    conversation, _ = runner.generate("go", _params())
+    tool_turn = conversation[2]
+    assert tool_turn["role"] == "tool"
+    assert "unknown tool" in tool_turn["content"]
