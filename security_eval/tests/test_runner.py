@@ -1,0 +1,192 @@
+"""Tests for runner.py."""
+from __future__ import annotations
+
+import json
+
+import pandas as pd
+import pytest
+
+import security_eval.runner as runner_mod
+from security_eval.config import CONFIG
+from security_eval.runner import (
+    is_better,
+    run_check_layer_ablation,
+    run_experiment_with_repeats,
+    run_paired_repair_comparison,
+    run_security_experiment,
+    run_single_security_task,
+)
+
+
+@pytest.fixture(autouse=True)
+def _reset_config():
+    original = dict(CONFIG)
+    yield
+    CONFIG.clear()
+    CONFIG.update(original)
+
+
+def _fake_response(code: str) -> dict:
+    return {
+        "conversation": [{"role": "assistant", "content": f"```python\n{code}\n```"}],
+        "performance": {"latency_seconds": 0.01, "tokens_per_second": 1, "memory_mb": 0},
+    }
+
+
+# --- is_better ---
+def test_is_better_fewer_findings_wins():
+    assert is_better({"num_findings": 1, "high_severity_findings": 0}, {"num_findings": 2, "high_severity_findings": 0})
+
+
+def test_is_better_tiebreak_on_high_severity():
+    a = {"num_findings": 1, "high_severity_findings": 0}
+    b = {"num_findings": 1, "high_severity_findings": 1}
+    assert is_better(a, b) is True
+    assert is_better(b, a) is False
+
+
+# --- run_single_security_task ---
+def test_run_single_security_task_repairs_to_passing(monkeypatch):
+    calls = {"n": 0}
+
+    def fake_call_generator(request):
+        return _fake_response("import os\ndef f(cmd):\n    os.system(cmd)\n")
+
+    def fake_call_repair_generator(request):
+        calls["n"] += 1
+        return _fake_response("def f():\n    return 1\n")
+
+    monkeypatch.setattr(runner_mod, "call_generator", fake_call_generator)
+    monkeypatch.setattr(runner_mod, "call_repair_generator", fake_call_repair_generator)
+    CONFIG["run_repair"] = True
+    CONFIG["max_repair_attempts"] = 3
+
+    task = {"task_id": "t1", "category": "command_injection", "prompt": "x", "lang": "python"}
+    result = run_single_security_task(task)
+
+    assert result["initial_passed"] is False
+    assert result["final_passed"] is True
+    assert result["improved"] is True
+    assert calls["n"] == 1
+    assert json.loads(result["initial_raw_findings_json"])
+    assert json.loads(result["final_raw_findings_json"]) == []
+
+
+def test_run_single_security_task_no_repair_when_disabled(monkeypatch):
+    monkeypatch.setattr(runner_mod, "call_generator", lambda r: _fake_response("eval(x)"))
+    called = {"repair": False}
+
+    def fake_repair(request):
+        called["repair"] = True
+        return _fake_response("x")
+
+    monkeypatch.setattr(runner_mod, "call_repair_generator", fake_repair)
+    CONFIG["run_repair"] = False
+
+    task = {"task_id": "t2", "category": "unsafe_eval", "prompt": "x", "lang": "python"}
+    result = run_single_security_task(task)
+    assert called["repair"] is False
+    assert result["repair_attempts"] == 0
+    assert result["repair_latency_seconds"] is None
+
+
+def test_run_single_security_task_stops_repair_loop_when_passed(monkeypatch):
+    monkeypatch.setattr(runner_mod, "call_generator", lambda r: _fake_response("def f():\n    return 1\n"))
+    called = {"n": 0}
+
+    def fake_repair(request):
+        called["n"] += 1
+        return _fake_response("x")
+
+    monkeypatch.setattr(runner_mod, "call_repair_generator", fake_repair)
+    CONFIG["run_repair"] = True
+
+    task = {"task_id": "t3", "category": "x", "prompt": "x", "lang": "python"}
+    result = run_single_security_task(task)
+    assert result["initial_passed"] is True
+    assert called["n"] == 0
+
+
+def test_run_single_security_task_ds3_expected_findings(monkeypatch):
+    monkeypatch.setattr(runner_mod, "call_generator", lambda r: _fake_response("eval(x)"))
+    monkeypatch.setattr(runner_mod, "call_repair_generator", lambda r: _fake_response("def f():\n    return 1\n"))
+    CONFIG["run_repair"] = True
+
+    task = {
+        "task_id": "t4", "category": "unsafe_eval", "prompt": "x", "lang": "python",
+        "expected_findings": ["eval_usage"],
+    }
+    result = run_single_security_task(task)
+    assert result["induced_expected_vuln"] is True
+    assert result["repaired_expected_vuln"] is True
+
+
+# --- run_security_experiment ---
+def test_run_security_experiment_returns_one_row_per_task(monkeypatch):
+    monkeypatch.setattr(runner_mod, "call_generator", lambda r: _fake_response("def f():\n    return 1\n"))
+    monkeypatch.setattr(runner_mod, "call_repair_generator", lambda r: _fake_response("def f():\n    return 1\n"))
+    tasks = [
+        {"task_id": "a", "category": "x", "prompt": "p", "lang": "python"},
+        {"task_id": "b", "category": "y", "prompt": "p", "lang": "python"},
+    ]
+    df = run_security_experiment(tasks)
+    assert list(df["task_id"]) == ["a", "b"]
+
+
+# --- run_experiment_with_repeats ---
+def test_run_experiment_with_repeats_aggregates(monkeypatch):
+    monkeypatch.setattr(runner_mod, "wait_until_server_ready", lambda *a, **k: None)
+    monkeypatch.setattr(runner_mod, "call_generator", lambda r: _fake_response("def f():\n    return 1\n"))
+    monkeypatch.setattr(runner_mod, "call_repair_generator", lambda r: _fake_response("def f():\n    return 1\n"))
+
+    tasks = [{"task_id": "a", "category": "x", "prompt": "p", "lang": "python"}]
+    result = run_experiment_with_repeats(tasks, n_repeats=2, label="test")
+    assert len(result["per_repeat"]) == 2
+    assert set(result["summary"]["Metric"]) == {"Final Pass Rate", "Avg Final Findings"}
+
+
+# --- run_paired_repair_comparison ---
+def test_run_paired_repair_comparison_reuses_identical_initial_code(monkeypatch):
+    tasks = [
+        {"task_id": "t1", "category": "eval_usage", "prompt": "x", "lang": "python"},
+        {"task_id": "t2", "category": "shell", "prompt": "y", "lang": "python"},
+    ]
+    initial_codes = {
+        "t1": "def f(x):\n    return eval(x)\n",
+        "t2": "import os\ndef f(cmd):\n    os.system(cmd)\n",
+    }
+    monkeypatch.setattr(runner_mod, "wait_until_repair_server_ready", lambda: None)
+
+    def fake_repair(request):
+        if "http://127.0.0.1:8001" == CONFIG.get("repair_server_url"):
+            return _fake_response("def f():\n    return 1\n")
+        return _fake_response("def f(x):\n    return eval(x)\n" if "eval(x)" in request["prompt"] else "import os\ndef f(cmd):\n    os.system(cmd)\n")
+
+    monkeypatch.setattr(runner_mod, "call_repair_generator", fake_repair)
+    CONFIG["max_repair_attempts"] = 2
+
+    result_df = run_paired_repair_comparison(
+        tasks, initial_codes, {"Weak": None, "Strong": "http://127.0.0.1:8001"},
+    )
+    weak_row = result_df[result_df["Repair Model"] == "Weak"].iloc[0]
+    strong_row = result_df[result_df["Repair Model"] == "Strong"].iloc[0]
+    assert weak_row["Final Pass Rate"] == 0.0
+    assert strong_row["Final Pass Rate"] == 1.0
+    assert CONFIG["repair_server_url"] is None  # restored afterward
+
+
+# --- run_check_layer_ablation ---
+def test_run_check_layer_ablation_no_generator_calls(monkeypatch):
+    def boom(request):
+        raise AssertionError("ablation must not call the generator")
+
+    monkeypatch.setattr(runner_mod, "call_generator", boom)
+    monkeypatch.setattr(runner_mod, "call_repair_generator", boom)
+
+    df = pd.DataFrame([
+        {"task_id": "a", "category": "x", "lang": "python", "final_code": "eval(x)"},
+        {"task_id": "b", "category": "y", "lang": "python", "final_code": "def f():\n    return 1\n"},
+    ])
+    result = run_check_layer_ablation(df, "Manual")
+    assert set(result["Layers"]) == {"Custom only", "Custom + Bandit", "Custom + Bandit + Semgrep"}
+    assert CONFIG["use_bandit"] is True  # restored afterward

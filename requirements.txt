@@ -13,3 +13,9 @@ accelerate>=0.27
 # Test suite (pytest, see tests/).
 pytest>=8.0
 requests>=2.31
+
+# Security dependencies.
+pandas>=2.0
+matplotlib>=3.8
+tqdm>=4.65
+datasets>=2.19
