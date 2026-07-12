@@ -82,11 +82,12 @@ class ModelRunner:
         )
 
         logger.info(
-            "Loading model '%s' (dtype=%s -> %s, device=%s, quantization=%s)...",
+            "Loading model '%s' (dtype=%s -> %s, device=%s, device_map=%s, quantization=%s)...",
             self.config.model_id,
             self.config.dtype,
             torch_dtype,
             self.config.device,
+            self.config.device_map,
             self.config.quantization.get("mode") if self.config.quantization else "none",
         )
 
@@ -97,20 +98,24 @@ class ModelRunner:
         # is wired below via BitsAndBytesConfig.
         from_pretrained_kwargs = {"torch_dtype": torch_dtype}
         if quantization_config is not None:
-            # bitsandbytes quantizes and *places* the weights on the GPU itself
-            # through device_map; calling .to(device) on a quantized model
-            # afterwards raises. So let device_map own placement and skip the
-            # explicit .to() below. device_map={"": device} pins the whole model
-            # to the one configured device (no CPU offload), which is what a
-            # single-GPU eval server wants.
             from_pretrained_kwargs["quantization_config"] = quantization_config
-            from_pretrained_kwargs["device_map"] = {"": self.config.device}
+
+        # Placement: a device_map handed to from_pretrained (and, when set,
+        # whether load() must still move the model with .to()). See
+        # build_placement for the three cases.
+        device_map, manual_to = build_placement(
+            self.config.device_map,
+            self.config.device,
+            quantization_config is not None,
+        )
+        if device_map is not None:
+            from_pretrained_kwargs["device_map"] = device_map
 
         self._model = AutoModelForCausalLM.from_pretrained(
             self.config.model_id,
             **from_pretrained_kwargs,
         )
-        if quantization_config is None:
+        if manual_to:
             self._model.to(self.config.device)
         self._model.eval()
 
@@ -236,13 +241,18 @@ class ModelRunner:
         # mask is the correct way to call generate() and avoids the "no
         # attention mask set" warning.
         template_kwargs = {"tools": tools_schema} if tools_schema else {}
+        # Send inputs to wherever the model's input side actually lives. With
+        # device_map="auto" the model can span several GPUs; self._model.device
+        # reports the device of the first (embedding) layer, so inputs and the
+        # first weight matrix are co-located. In single-device mode this equals
+        # self.config.device, so it's a no-op there.
         inputs = self._tokenizer.apply_chat_template(
             messages,
             add_generation_prompt=True,
             return_tensors="pt",
             return_dict=True,
             **template_kwargs,
-        ).to(self.config.device)
+        ).to(self._model.device)
 
         gen_kwargs = self._build_gen_kwargs(params)
 
@@ -305,6 +315,34 @@ class ModelRunner:
             logger.exception("Tool '%s' raised", name)
             return f"Error: tool '{name}' failed: {exc}"
         return result if isinstance(result, str) else str(result)
+
+
+def build_placement(
+    device_map_mode: str, device: str, quantized: bool
+) -> Tuple[Optional[object], bool]:
+    """Decide how from_pretrained should place the model's weights.
+
+    Returns ``(device_map, manual_to)`` where ``device_map`` is the value to
+    pass as ``from_pretrained(device_map=...)`` (or ``None`` to omit it) and
+    ``manual_to`` says whether :meth:`ModelRunner.load` must call
+    ``model.to(device)`` afterwards. The three cases:
+
+    * ``"auto"`` — accelerate shards the layers across every visible GPU
+      (``device_map="auto"``); it owns placement, so no manual ``.to()`` (and
+      calling ``.to()`` on a dispatched model raises). Composes with
+      quantization: the same map spreads the quantized shards. This is how a
+      model too big for one card (e.g. a 4-bit 32B on 2xT4) is run.
+    * ``"single"`` + quantized — bitsandbytes places the weights on the one GPU
+      via ``device_map={"": device}``; a post-load ``.to()`` on a quantized
+      model raises, so no manual move.
+    * ``"single"`` + unquantized — no ``device_map``; the model is constructed
+      on CPU and :meth:`load` moves it with ``.to(device)``.
+    """
+    if device_map_mode == "auto":
+        return "auto", False
+    if quantized:
+        return {"": device}, False
+    return None, True
 
 
 def build_quantization_config(

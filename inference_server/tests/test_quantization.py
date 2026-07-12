@@ -74,6 +74,58 @@ def test_cli_8bit_ignores_4bit_subflags():
 
 
 # ---------------------------------------------------------------------------
+# Placement (--device-map): CLI, validation, and the pure build_placement logic
+# ---------------------------------------------------------------------------
+
+
+def test_cli_defaults_device_map_to_single():
+    assert _cfg().device_map == "single"
+
+
+def test_cli_parses_device_map_auto():
+    assert _cfg("--device-map", "auto").device_map == "auto"
+
+
+def test_device_map_auto_accepted_on_cuda():
+    cfg = ModelConfig(model_id="some/model", device="cuda", device_map="auto")
+    assert cfg.device_map == "auto"
+
+
+def test_device_map_auto_rejected_on_cpu():
+    with pytest.raises(ValueError, match="requires --device cuda"):
+        ModelConfig(model_id="some/model", device="cpu", device_map="auto")
+
+
+def test_device_map_single_is_fine_on_cpu():
+    # The default placement must not drag in the cuda requirement.
+    cfg = ModelConfig(model_id="some/model", device="cpu")
+    assert cfg.device_map == "single"
+
+
+def test_build_placement_auto_shards_and_skips_manual_to():
+    from inference_server.model_runner import build_placement
+
+    # "auto" -> device_map="auto", accelerate owns placement (no manual .to()),
+    # regardless of whether the model is quantized.
+    assert build_placement("auto", "cuda", quantized=False) == ("auto", False)
+    assert build_placement("auto", "cuda", quantized=True) == ("auto", False)
+
+
+def test_build_placement_single_quantized_pins_to_device():
+    from inference_server.model_runner import build_placement
+
+    # bitsandbytes places the weights via device_map={"": device}; no .to().
+    assert build_placement("single", "cuda", quantized=True) == ({"": "cuda"}, False)
+
+
+def test_build_placement_single_unquantized_needs_manual_to():
+    from inference_server.model_runner import build_placement
+
+    # No device_map; load() moves the constructed model with .to(device).
+    assert build_placement("single", "cuda", quantized=False) == (None, True)
+
+
+# ---------------------------------------------------------------------------
 # Validation (device / dtype / descriptor shape)
 # ---------------------------------------------------------------------------
 

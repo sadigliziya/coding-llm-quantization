@@ -21,6 +21,12 @@ from .agent_tools import available_tool_names
 # common on free Colab/Kaggle), fp32 on CPU. See ModelRunner._resolve_dtype.
 DType = Literal["auto", "float16", "bfloat16", "float32"]
 Device = Literal["cuda", "cpu"]
+# Model placement across devices, decided at load time in model_runner.py.
+# "single" keeps the whole model on the one --device (the original behaviour).
+# "auto" hands placement to accelerate, which shards the layers across every
+# visible GPU — the only way to run a model too big for one card, e.g. a 4-bit
+# 32B across 2xT4 (16GB each). See ModelRunner.load / build_placement.
+DeviceMap = Literal["single", "auto"]
 
 # Agent-loop defaults. Kept here so they're visible
 # alongside the rest of the startup config and easy to override per model.
@@ -51,6 +57,9 @@ class ModelConfig(BaseModel):
     )
     dtype: DType = "auto"
     device: Device = "cuda"
+    # "single" pins the model to `device`; "auto" shards it across all visible
+    # GPUs via accelerate. See DeviceMap and build_placement.
+    device_map: DeviceMap = "single"
 
     tools: List[str] = Field(default_factory=list)
 
@@ -149,6 +158,21 @@ class ModelConfig(BaseModel):
             )
         return self
 
+    @model_validator(mode="after")
+    def _validate_device_map(self) -> "ModelConfig":
+        """Reject 'auto' placement on CPU.
+
+        'auto' means "shard across the visible GPUs"; there is nothing to shard
+        on CPU, and pairing it with --device cpu is a configuration mistake we
+        catch at startup rather than silently ignoring.
+        """
+        if self.device_map == "auto" and self.device != "cuda":
+            raise ValueError(
+                "--device-map auto requires --device cuda; it shards the model "
+                "across the visible GPUs."
+            )
+        return self
+
 
 def build_arg_parser() -> argparse.ArgumentParser:
     """Command-line interface for launching the server."""
@@ -175,6 +199,17 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default="cuda",
         choices=["cuda", "cpu"],
         help="Device to load the model on (default: cuda).",
+    )
+    parser.add_argument(
+        "--device-map",
+        default="single",
+        choices=["single", "auto"],
+        help=(
+            "Model placement (default: single). 'single' keeps the whole model "
+            "on --device. 'auto' shards it across all visible GPUs via "
+            "accelerate — use it to run a model too big for one card, e.g. a "
+            "4-bit 32B on 2xT4. Requires --device cuda."
+        ),
     )
     # Agent tools. Names must match entries in agent_tools.AVAILABLE_TOOLS;
     # `choices` surfaces the valid set in --help and rejects typos at parse time.
@@ -252,6 +287,7 @@ def config_from_args(args: argparse.Namespace) -> ModelConfig:
         model_id=args.model_id,
         dtype=args.dtype,
         device=args.device,
+        device_map=args.device_map,
         tools=args.tools,
         max_tool_iterations=args.max_tool_iterations,
         tool_call_pattern=args.tool_call_pattern,
