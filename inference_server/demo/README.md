@@ -116,12 +116,16 @@ Two related flags let you adapt the loop to other models:
   ```json
   {
     "prompt": "In one sentence, what is a large language model?",
+    "system_prompt": "You are a helpful assistant.",
     "generation_params": { "max_new_tokens": 128, "temperature": 0.7 }
   }
   ```
 
   `max_new_tokens` is required; `temperature`, `top_p`, and `top_k` are
-  optional. The response contains the fixed server `configuration` (including
+  optional. `system_prompt` is optional: when supplied it seeds a `system` turn
+  ahead of the user prompt (it must not be blank); when omitted, any system
+  prompt comes only from the model's own chat template. The response contains
+  the fixed server `configuration` (including
   the enabled `tools`), the `conversation`, and `performance` metrics.
 
   The `conversation` is a chat-format list of turns ending with the assistant's
