@@ -3,6 +3,11 @@
 # torch is intentionally NOT pinned here: Colab/Kaggle images ship a specific
 # torch/CUDA build and we let the platform's torch stand. Install it separately
 # (or rely on the pre-installed one) before installing these.
+#
+# System (non-pip) dependency: the `execute_cpp` agent tool shells out to a C++
+# compiler. It needs `g++` (preferred) or `clang++` on PATH — both are
+# preinstalled on Colab/Kaggle. Elsewhere: `apt-get install g++`. Without one,
+# only that tool is affected: it returns a clear error, the rest still work.
 
 fastapi>=0.110,<1.0
 uvicorn[standard]>=0.27,<1.0

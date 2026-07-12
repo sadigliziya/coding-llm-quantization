@@ -10,8 +10,11 @@ description of its parameters, and register it in ``AVAILABLE_TOOLS``.
 
 from __future__ import annotations
 
+import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from typing import Callable, Dict, List
 
@@ -20,6 +23,16 @@ from typing import Callable, Dict, List
 # stalling the whole generation — and, because generation is serialized behind a
 # lock, the whole server.
 DEFAULT_EXECUTION_TIMEOUT_S = 30
+
+# C++ toolchain used by :func:`execute_cpp`. g++ is the default (usually
+# preinstalled on Colab/Kaggle images); we fall back to clang++ if it is the
+# only one present. The standard/flags are fixed server-side rather than exposed
+# to the model — see ``execute_cpp`` for why.
+CPP_STANDARD = "c++20"
+# Correctness eval, not a benchmark: -O0 compiles faster (matters inside the
+# lock-serialized agent loop) and -Wall turns likely bugs into readable compiler
+# output the agent can act on next turn.
+CPP_COMPILE_FLAGS = ["-std=" + CPP_STANDARD, "-O0", "-Wall"]
 
 
 @dataclass(frozen=True)
@@ -129,6 +142,92 @@ def check_python_syntax(code: str) -> str:
     return "Syntax OK: no errors found."
 
 
+def _find_cpp_compiler() -> str | None:
+    """Return the path to a C++ compiler (g++ preferred, clang++ fallback)."""
+    for candidate in ("g++", "clang++"):
+        path = shutil.which(candidate)
+        if path:
+            return path
+    return None
+
+
+def execute_cpp(code: str) -> str:
+    """Compile a C++ program and run it, returning its combined output.
+
+    Unlike Python, C++ is a two-phase operation: the source is first compiled
+    with a fixed toolchain (see :data:`CPP_COMPILE_FLAGS`) and only the produced
+    binary is run. The two phases have distinct, common failure modes, so they
+    are reported distinctly — a compile error comes back labelled
+    ``Compilation failed`` with the compiler diagnostics, while a runtime crash
+    comes back as program output plus a non-zero exit code. That gives the agent
+    the "does it even build?" vs "does it behave?" signal without needing a
+    separate tool to ask each question.
+
+    The compiler flags are intentionally *not* exposed to the model: a fixed,
+    sensible default is far more robust for small models than an extra parameter
+    they have to fill correctly. Both the compile and the run get their own
+    :data:`DEFAULT_EXECUTION_TIMEOUT_S` ceiling.
+
+    NOTE: this compiles and runs arbitrary, model-generated *native* code with
+    no sandbox beyond process isolation and a timeout — even less contained than
+    :func:`execute_python`, since there is no interpreter between the model and
+    the CPU. Acceptable only for a throwaway evaluation host; harden before
+    exposing on a shared or networked machine.
+    """
+    compiler = _find_cpp_compiler()
+    if compiler is None:
+        return (
+            "Error: no C++ compiler found. Install g++ (or clang++) and ensure "
+            "it is on PATH."
+        )
+
+    # A dedicated temp dir holds both the source and the binary; it (and the
+    # binary) are removed on exit, so nothing leaks between calls.
+    with tempfile.TemporaryDirectory() as workdir:
+        source_path = os.path.join(workdir, "main.cpp")
+        binary_path = os.path.join(workdir, "program")
+        with open(source_path, "w") as source_file:
+            source_file.write(code)
+
+        # --- Phase 1: compile ------------------------------------------------
+        try:
+            compiled = subprocess.run(
+                [compiler, *CPP_COMPILE_FLAGS, source_path, "-o", binary_path],
+                capture_output=True,
+                text=True,
+                timeout=DEFAULT_EXECUTION_TIMEOUT_S,
+            )
+        except subprocess.TimeoutExpired:
+            return f"Error: compilation timed out after {DEFAULT_EXECUTION_TIMEOUT_S}s."
+
+        if compiled.returncode != 0:
+            diagnostics = compiled.stderr.strip() or compiled.stdout.strip()
+            return f"Compilation failed:\n{diagnostics}"
+
+        # --- Phase 2: run the produced binary --------------------------------
+        try:
+            ran = subprocess.run(
+                [binary_path],
+                capture_output=True,
+                text=True,
+                timeout=DEFAULT_EXECUTION_TIMEOUT_S,
+            )
+        except subprocess.TimeoutExpired:
+            return f"Error: execution timed out after {DEFAULT_EXECUTION_TIMEOUT_S}s."
+
+    parts: List[str] = []
+    if ran.stdout:
+        parts.append(ran.stdout)
+    if ran.stderr:
+        parts.append(ran.stderr)
+    if ran.returncode != 0:
+        parts.append(f"[process exited with code {ran.returncode}]")
+
+    output = "\n".join(part.rstrip("\n") for part in parts if part)
+    # Distinguish "built and ran cleanly, printed nothing" from "no result".
+    return output if output else "[no output]"
+
+
 # ---------------------------------------------------------------------------
 # Registry
 # ---------------------------------------------------------------------------
@@ -174,6 +273,28 @@ AVAILABLE_TOOLS: Dict[str, Tool] = {
             "required": ["code"],
         },
         func=check_python_syntax,
+    ),
+    "execute_cpp": Tool(
+        name="execute_cpp",
+        description=(
+            "Compile and run a complete C++ program, returning whatever it "
+            "writes to stdout/stderr. Provide a full program including any "
+            "#includes and a main() function. If it does not compile, you get "
+            "the compiler errors back instead of program output. The program "
+            "runs in a fresh process with no persisted state between calls, so "
+            "print anything you need to see."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "description": "The complete C++ source to compile and run.",
+                },
+            },
+            "required": ["code"],
+        },
+        func=execute_cpp,
     ),
 }
 

@@ -7,9 +7,10 @@ Two kinds of tests:
   requests at it. Described below.
 - **Unit** (`test_agent_tools.py`) — import the package directly and exercise
   the agent-tools layer with **no model**: the tool registry, the
-  `execute_python` tool, `--tools` config wiring, the tool-call parser, and the
-  agent loop (driven with a scripted per-turn output). Fast (<2s) and
-  deterministic.
+  `execute_python` / `execute_cpp` tools, `--tools` config wiring, the tool-call
+  parser, and the agent loop (driven with a scripted per-turn output). Fast
+  (<2s) and deterministic. The `execute_cpp` cases that actually compile are
+  skipped automatically when no C++ compiler (`g++`/`clang++`) is on `PATH`.
 
 ## What it does
 
