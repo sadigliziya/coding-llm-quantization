@@ -224,7 +224,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--device-map",
-        default="single",
+        default="auto",
         choices=["single", "auto"],
         help=(
             "Model placement (default: single). 'single' keeps the whole model "
