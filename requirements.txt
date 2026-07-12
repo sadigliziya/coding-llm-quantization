@@ -15,6 +15,12 @@ transformers>=4.40
 pydantic>=2.5,<3.0
 accelerate>=0.27
 
+# Quantization backend for --quantization {4bit,8bit}. GPU/CUDA + Linux only
+# (the platform marker skips it on macOS/Windows dev boxes, where it has no
+# wheels and isn't needed — the server just runs without --quantization). On
+# Colab/Kaggle it's already present or installs cleanly.
+bitsandbytes>=0.43; platform_system == "Linux"
+
 # Test suite (pytest, see tests/).
 pytest>=8.0
 requests>=2.31

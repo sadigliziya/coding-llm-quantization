@@ -13,7 +13,7 @@ import time
 from typing import Dict, List, Optional, Tuple
 
 import torch
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
 from .agent_tools import Tool, get_tools
 from .config import ModelConfig
@@ -49,30 +49,63 @@ class ModelRunner:
     def is_ready(self) -> bool:
         return self._ready
 
+    def _resolve_dtype(self) -> "torch.dtype":
+        """Resolve config.dtype to a concrete torch dtype.
+
+        A concrete dtype ("float16"/"bfloat16"/"float32") maps straight through.
+        "auto" defers to the hardware known only at load time: fp32 on CPU, else
+        bf16 when the GPU supports it natively (Ampere+), else fp16. This keeps
+        the server working across environments — notably the T4/P100 on free
+        Colab/Kaggle, which lack native bf16 — without the caller needing to know
+        the GPU's compute capability.
+        """
+        if self.config.dtype != "auto":
+            return getattr(torch, self.config.dtype)
+
+        if self.config.device == "cpu":
+            return torch.float32
+        if torch.cuda.is_available() and torch.cuda.is_bf16_supported():
+            return torch.bfloat16
+        return torch.float16
+
     def load(self) -> None:
         """Load tokenizer and model onto the configured device"""
-        torch_dtype = getattr(torch, self.config.dtype)
+        torch_dtype = self._resolve_dtype()
+        quantization_config = build_quantization_config(
+            self.config.quantization, torch_dtype
+        )
 
         logger.info(
-            "Loading model '%s' (dtype=%s, device=%s)...",
+            "Loading model '%s' (dtype=%s -> %s, device=%s, quantization=%s)...",
             self.config.model_id,
             self.config.dtype,
+            torch_dtype,
             self.config.device,
+            self.config.quantization.get("mode") if self.config.quantization else "none",
         )
 
         self._tokenizer = AutoTokenizer.from_pretrained(self.config.model_id)
 
-        # NOTE: quantization / pruning extension point. A future iteration
-        # inspects self.config.quantization / self.config.pruning here and
-        # passes the appropriate from_pretrained kwargs (e.g. a
-        # BitsAndBytesConfig / GPTQConfig, or loads pre-pruned weights). For
-        # now we load the model unmodified.
-        
+        # NOTE: pruning / KV-cache extension point. A future iteration inspects
+        # self.config.pruning here (e.g. loads pre-pruned weights). Quantization
+        # is wired below via BitsAndBytesConfig.
+        from_pretrained_kwargs = {"torch_dtype": torch_dtype}
+        if quantization_config is not None:
+            # bitsandbytes quantizes and *places* the weights on the GPU itself
+            # through device_map; calling .to(device) on a quantized model
+            # afterwards raises. So let device_map own placement and skip the
+            # explicit .to() below. device_map={"": device} pins the whole model
+            # to the one configured device (no CPU offload), which is what a
+            # single-GPU eval server wants.
+            from_pretrained_kwargs["quantization_config"] = quantization_config
+            from_pretrained_kwargs["device_map"] = {"": self.config.device}
+
         self._model = AutoModelForCausalLM.from_pretrained(
             self.config.model_id,
-            torch_dtype=torch_dtype,
+            **from_pretrained_kwargs,
         )
-        self._model.to(self.config.device)
+        if quantization_config is None:
+            self._model.to(self.config.device)
         self._model.eval()
 
         self._ready = True
@@ -266,6 +299,40 @@ class ModelRunner:
             logger.exception("Tool '%s' raised", name)
             return f"Error: tool '{name}' failed: {exc}"
         return result if isinstance(result, str) else str(result)
+
+
+def build_quantization_config(
+    quantization: Optional[Dict], compute_dtype: "torch.dtype"
+) -> Optional[BitsAndBytesConfig]:
+    """Translate a config quantization descriptor into a BitsAndBytesConfig.
+
+    Returns None when ``quantization`` is falsy (full precision). The descriptor
+    is the normalized dict from config_from_args:
+
+        {"mode": "8bit"}
+        {"mode": "4bit", "quant_type": "nf4"|"fp4", "double_quant": bool}
+
+    ``compute_dtype`` (the resolved --dtype as a torch dtype) becomes
+    ``bnb_4bit_compute_dtype`` so the 4-bit matmuls run in the same precision as
+    the rest of the model — fp16 on a T4, bf16 on an A100 — rather than bnb's
+    slow float32 default.
+
+    Building the config does not run any quantization or need a GPU, but note
+    the 4-bit path's post_init checks the *installed bitsandbytes version* and
+    raises if the package is absent (the 8-bit path does not). The actual bnb
+    kernels only load when this config is handed to from_pretrained.
+    """
+    if not quantization:
+        return None
+    mode = quantization["mode"]
+    if mode == "8bit":
+        return BitsAndBytesConfig(load_in_8bit=True)
+    return BitsAndBytesConfig(
+        load_in_4bit=True,
+        bnb_4bit_quant_type=quantization.get("quant_type", "nf4"),
+        bnb_4bit_compute_dtype=compute_dtype,
+        bnb_4bit_use_double_quant=quantization.get("double_quant", True),
+    )
 
 
 def _parse_tool_calls(text: str, tool_call_re: "re.Pattern") -> Tuple[str, List[Dict]]:
