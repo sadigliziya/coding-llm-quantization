@@ -10,7 +10,7 @@ import json
 import logging
 import re
 import time
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
@@ -39,11 +39,13 @@ class ModelRunner:
         # loop degenerates to a single plain generation (the original behaviour).
         self._tools: List[Tool] = get_tools(config.tools)
         self._tools_by_name: Dict[str, Tool] = {t.name: t for t in self._tools}
-        # Compile the model's tool-call syntax once. Tool calls arrive as text
-        # (the tags are ordinary text, not special tokens, so they survive
-        # decode(skip_special=True)); the config's pattern is validated to
-        # compile with a single capture group holding the tool-call JSON.
-        self._tool_call_re = re.compile(config.tool_call_pattern, re.DOTALL)
+        # Build the parser for the model's tool-call syntax once. Tool calls
+        # arrive as text (the tags are ordinary text, not special tokens, so
+        # they survive decode(skip_special=True)). Which parser depends on the
+        # configured tool_format; see build_tool_parser.
+        self._parse_tool_output = build_tool_parser(
+            config.tool_format, config.tool_call_pattern
+        )
 
     @property
     def is_ready(self) -> bool:
@@ -179,7 +181,7 @@ class ModelRunner:
             # Parsing only makes sense when tools exist; otherwise a reply that
             # happens to contain a <tool_call>-looking string is just text.
             content, calls = (
-                _parse_tool_calls(text, self._tool_call_re) if self._tools else (text, [])
+                self._parse_tool_output(text) if self._tools else (text, [])
             )
 
             if not calls:
@@ -377,6 +379,70 @@ def build_quantization_config(
         bnb_4bit_compute_dtype=compute_dtype,
         bnb_4bit_use_double_quant=quantization.get("double_quant", True),
     )
+
+
+ToolParser = Callable[[str], Tuple[str, List[Dict]]]
+
+
+def build_tool_parser(tool_format: str, tool_call_pattern: str) -> ToolParser:
+    """Return a parser ``text -> (assistant_content, [{"name", "arguments"}])``
+    for the configured ``tool_format``.
+
+    * ``"hermes"`` (default) — a JSON object per call, extracted by the
+      ``tool_call_pattern`` regex (see :func:`_parse_tool_calls`). This covers
+      Hermes / Qwen2.5-Instruct / Qwen3 with the default pattern, and
+      Qwen2.5-Coder's ``<tools>{json}</tools>`` with a pattern override.
+    * ``"qwen3_coder"`` — Qwen3-Coder's XML tags (see
+      :func:`_parse_qwen3_coder`). ``tool_call_pattern`` is not used.
+
+    All parsers share the return shape, so the agent loop is oblivious to the
+    format; only the raw-output parsing differs.
+    """
+    if tool_format == "qwen3_coder":
+        return _parse_qwen3_coder
+    tool_call_re = re.compile(tool_call_pattern, re.DOTALL)
+    return lambda text: _parse_tool_calls(text, tool_call_re)
+
+
+# Qwen3-Coder emits calls as XML rather than JSON, e.g.:
+#   <tool_call>
+#   <function=execute_python>
+#   <parameter=code>
+#   print(1)
+#   </parameter>
+#   </function>
+#   </tool_call>
+# We key off the <function=...>...</function> blocks (the optional <tool_call>
+# wrapper is stripped from the surviving content). Values are plain text with no
+# type information, so every argument comes through as a (stripped) string.
+_QWEN3_CODER_FN_RE = re.compile(r"<function=(?P<name>[^>\n]+)>(?P<body>.*?)</function>", re.DOTALL)
+_QWEN3_CODER_PARAM_RE = re.compile(
+    r"<parameter=(?P<key>[^>\n]+)>(?P<val>.*?)</parameter>", re.DOTALL
+)
+
+
+def _parse_qwen3_coder(text: str) -> Tuple[str, List[Dict]]:
+    """Parse Qwen3-Coder's XML tool-call syntax.
+
+    Returns ``(assistant_content, tool_calls)`` with the same shape as
+    :func:`_parse_tool_calls`. When no ``<function=...>`` block is present the
+    whole text is returned as content and the turn is a plain answer.
+    """
+    matches = list(_QWEN3_CODER_FN_RE.finditer(text))
+    if not matches:
+        return text, []
+    calls: List[Dict] = []
+    for m in matches:
+        name = m.group("name").strip()
+        args = {
+            pm.group("key").strip(): pm.group("val").strip()
+            for pm in _QWEN3_CODER_PARAM_RE.finditer(m.group("body"))
+        }
+        calls.append({"name": name, "arguments": args})
+    # Drop the function blocks and any leftover <tool_call> wrapper from prose.
+    content = _QWEN3_CODER_FN_RE.sub("", text)
+    content = re.sub(r"</?tool_call>", "", content).strip()
+    return content, calls
 
 
 def _parse_tool_calls(text: str, tool_call_re: "re.Pattern") -> Tuple[str, List[Dict]]:

@@ -38,6 +38,21 @@ DeviceMap = Literal["single", "auto"]
 DEFAULT_MAX_TOOL_ITERATIONS = 5
 DEFAULT_TOOL_CALL_PATTERN = r"<tool_call>\s*(.*?)\s*</tool_call>"
 
+# How the model encodes tool calls in its output text. This selects the *parser*
+# in model_runner.py; the re-serialization back into messages is always the
+# model's own chat template, so it is format-agnostic.
+#
+#   "hermes"      — a JSON object per call, extracted by --tool-call-pattern.
+#                   Fits Hermes / Qwen2.5-Instruct / Qwen3 (default
+#                   <tool_call>{json}</tool_call>) and, with a pattern override,
+#                   Qwen2.5-Coder (<tools>{json}</tools>).
+#   "qwen3_coder" — Qwen3-Coder's XML: <function=name><parameter=k>v</parameter>
+#                   </function>. Not JSON, so it needs a dedicated parser rather
+#                   than a regex; --tool-call-pattern is ignored for it.
+TOOL_FORMATS = ("hermes", "qwen3_coder")
+DEFAULT_TOOL_FORMAT = "hermes"
+ToolFormat = Literal["hermes", "qwen3_coder"]
+
 # bitsandbytes quantization. The two supported bit-widths, and the 4-bit
 # quant-type choices. These name the *descriptor* that config_from_args builds
 # from the CLI and that model_runner translates into a BitsAndBytesConfig; the
@@ -73,7 +88,14 @@ class ModelConfig(BaseModel):
         description=(
             "Regex whose single capture group is the JSON payload of a tool "
             "call in the model's output. Default matches Qwen. "
-            "<tool_call>{...}</tool_call>."
+            "<tool_call>{...}</tool_call>. Only used by the 'hermes' tool format."
+        ),
+    )
+    tool_format: ToolFormat = Field(
+        default=DEFAULT_TOOL_FORMAT,
+        description=(
+            "How the model encodes tool calls: 'hermes' (JSON, extracted by "
+            "tool_call_pattern) or 'qwen3_coder' (Qwen3-Coder's XML tags)."
         ),
     )
 
@@ -243,6 +265,17 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "<tool_call>{...}</tool_call>. Override for models with other syntax."
         ),
     )
+    parser.add_argument(
+        "--tool-format",
+        default=DEFAULT_TOOL_FORMAT,
+        choices=list(TOOL_FORMATS),
+        help=(
+            "How the model encodes tool calls (default: "
+            f"{DEFAULT_TOOL_FORMAT}). 'hermes' is a JSON object per call "
+            "(extracted by --tool-call-pattern; fits Hermes/Qwen2.5-Instruct/"
+            "Qwen3). 'qwen3_coder' parses Qwen3-Coder's <function=...> XML tags."
+        ),
+    )
     # Quantization (bitsandbytes, GPU-only). Omit --quantization for full
     # precision. The 4-bit sub-flags only apply when --quantization 4bit.
     parser.add_argument(
@@ -291,6 +324,7 @@ def config_from_args(args: argparse.Namespace) -> ModelConfig:
         tools=args.tools,
         max_tool_iterations=args.max_tool_iterations,
         tool_call_pattern=args.tool_call_pattern,
+        tool_format=args.tool_format,
         quantization=_quantization_from_args(args),
     )
 

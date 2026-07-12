@@ -276,6 +276,30 @@ def test_cli_parses_agent_loop_arguments():
     assert config.tool_call_pattern == r"\[TOOL\](.*?)\[/TOOL\]"
 
 
+def test_config_defaults_tool_format_to_hermes():
+    assert ModelConfig(model_id="some/model").tool_format == "hermes"
+
+
+def test_cli_defaults_tool_format_to_hermes():
+    parser = build_arg_parser()
+    args = parser.parse_args(["--model-id", "some/model"])
+    assert config_from_args(args).tool_format == "hermes"
+
+
+def test_cli_parses_tool_format():
+    parser = build_arg_parser()
+    args = parser.parse_args(
+        ["--model-id", "some/model", "--tool-format", "qwen3_coder"]
+    )
+    assert config_from_args(args).tool_format == "qwen3_coder"
+
+
+def test_cli_rejects_unknown_tool_format():
+    parser = build_arg_parser()
+    with pytest.raises(SystemExit):  # argparse choices rejects at parse time
+        parser.parse_args(["--model-id", "some/model", "--tool-format", "bogus"])
+
+
 # ---------------------------------------------------------------------------
 # Tool-call parser (imports model_runner -> torch; done lazily)
 # ---------------------------------------------------------------------------
@@ -352,6 +376,91 @@ def test_parse_honours_a_custom_pattern():
     )
     assert content == ""
     assert calls == [{"name": "a", "arguments": {"x": 1}}]
+
+
+# ---------------------------------------------------------------------------
+# Qwen3-Coder XML tool-call parser + format dispatch
+# ---------------------------------------------------------------------------
+
+
+def test_build_tool_parser_hermes_is_default_and_parses_json():
+    from inference_server.config import DEFAULT_TOOL_CALL_PATTERN
+    from inference_server.model_runner import build_tool_parser
+
+    parse = build_tool_parser("hermes", DEFAULT_TOOL_CALL_PATTERN)
+    content, calls = parse('<tool_call>{"name":"a","arguments":{"x":1}}</tool_call>')
+    assert content == ""
+    assert calls == [{"name": "a", "arguments": {"x": 1}}]
+
+
+def test_build_tool_parser_dispatches_to_qwen3_coder():
+    from inference_server.model_runner import _parse_qwen3_coder, build_tool_parser
+
+    # The pattern arg is irrelevant for qwen3_coder; dispatch is by format.
+    assert build_tool_parser("qwen3_coder", "ignored") is _parse_qwen3_coder
+
+
+def _parse_qwen():
+    from inference_server.model_runner import _parse_qwen3_coder
+
+    return _parse_qwen3_coder
+
+
+def test_qwen3_coder_parses_single_call_and_strips_wrapper():
+    text = (
+        "let me run it\n"
+        "<tool_call>\n"
+        "<function=execute_python>\n"
+        "<parameter=code>\n"
+        "print(6*7)\n"
+        "</parameter>\n"
+        "</function>\n"
+        "</tool_call>"
+    )
+    content, calls = _parse_qwen()(text)
+    assert content == "let me run it"
+    assert calls == [{"name": "execute_python", "arguments": {"code": "print(6*7)"}}]
+
+
+def test_qwen3_coder_parses_multiple_parameters():
+    text = (
+        "<function=f>"
+        "<parameter=a>1</parameter>"
+        "<parameter=b>hello world</parameter>"
+        "</function>"
+    )
+    _, calls = _parse_qwen()(text)
+    # Values are plain text (no JSON typing), so both arrive as strings.
+    assert calls == [{"name": "f", "arguments": {"a": "1", "b": "hello world"}}]
+
+
+def test_qwen3_coder_parses_multiple_calls():
+    text = (
+        "<function=a></function>"
+        "<function=b><parameter=x>9</parameter></function>"
+    )
+    _, calls = _parse_qwen()(text)
+    assert calls == [
+        {"name": "a", "arguments": {}},
+        {"name": "b", "arguments": {"x": "9"}},
+    ]
+
+
+def test_qwen3_coder_plain_text_is_not_a_call():
+    content, calls = _parse_qwen()("just a normal answer, no tags")
+    assert calls == []
+    assert content == "just a normal answer, no tags"
+
+
+def test_qwen3_coder_preserves_multiline_value():
+    text = (
+        "<function=execute_python>"
+        "<parameter=code>\nimport os\nprint(os.getcwd())\n</parameter>"
+        "</function>"
+    )
+    _, calls = _parse_qwen()(text)
+    # Only the wrapping newlines are stripped; the body's own lines survive.
+    assert calls[0]["arguments"]["code"] == "import os\nprint(os.getcwd())"
 
 
 # ---------------------------------------------------------------------------
@@ -469,3 +578,29 @@ def test_loop_reports_tool_errors_back_into_conversation():
     tool_turn = conversation[2]
     assert tool_turn["role"] == "tool"
     assert "unknown tool" in tool_turn["content"]
+
+
+def test_loop_runs_qwen3_coder_xml_tool_call():
+    """The agent loop works end-to-end when the model speaks Qwen3-Coder XML."""
+    from inference_server.config import ModelConfig
+    from inference_server.model_runner import ModelRunner
+
+    runner = ModelRunner(ModelConfig(
+        model_id="stub/model", device="cpu",
+        tools=["execute_python"], tool_format="qwen3_coder",
+    ))
+    runner._ready = True
+    xml_turn = (
+        "<tool_call><function=execute_python>"
+        "<parameter=code>print(6*7)</parameter>"
+        "</function></tool_call>"
+    )
+    _script(runner, [(xml_turn, 10, 1.0), ("The answer is 42.", 5, 0.5)])
+
+    conversation, perf = runner.generate("what is 6*7?", _params())
+
+    assert [m["role"] for m in conversation] == ["user", "assistant", "tool", "assistant"]
+    assert conversation[1]["tool_calls"][0]["function"]["name"] == "execute_python"
+    assert conversation[2]["content"] == "42"  # tool actually ran
+    assert conversation[3]["content"] == "The answer is 42."
+    assert perf["tool_calls"] == 1
