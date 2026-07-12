@@ -108,7 +108,14 @@ def check_python_syntax(code: str) -> str:
     """
     try:
         compile(code, "<submitted code>", "exec")
+    except (ValueError, TypeError) as exc:
+        # e.g. source containing null bytes — not a SyntaxError but not valid.
+        return f"Error: could not parse code: {exc}"
     except SyntaxError as exc:
+        # Some unparseable inputs (e.g. null bytes) surface as a SyntaxError with
+        # no location on newer Pythons; treat those as parse failures too.
+        if exc.lineno is None and exc.offset is None:
+            return f"Error: could not parse code: {exc.msg}"
         location = f"line {exc.lineno}" if exc.lineno else "unknown location"
         if exc.offset:
             location += f", column {exc.offset}"
@@ -119,9 +126,6 @@ def check_python_syntax(code: str) -> str:
             if exc.offset and exc.offset >= 1:
                 message += "\n    " + " " * (exc.offset - 1) + "^"
         return message
-    except (ValueError, TypeError) as exc:
-        # e.g. source containing null bytes — not a SyntaxError but not valid.
-        return f"Error: could not parse code: {exc}"
     return "Syntax OK: no errors found."
 
 
