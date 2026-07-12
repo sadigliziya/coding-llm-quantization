@@ -208,17 +208,28 @@ def test_resolve_dtype_auto_on_cpu_is_float32():
     assert _runner("cpu", "auto")._resolve_dtype() is torch.float32
 
 
-def test_resolve_dtype_auto_on_bf16_gpu(monkeypatch):
+class _FakeProps:
+    """Minimal stand-in for torch.cuda.get_device_properties(): only the
+    compute-capability major version matters to _resolve_dtype."""
+
+    def __init__(self, major: int) -> None:
+        self.major = major
+
+
+def test_resolve_dtype_auto_on_ampere_gpu_is_bfloat16(monkeypatch):
     import torch
 
+    # Ampere+ (major >= 8) has native bf16.
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
-    monkeypatch.setattr(torch.cuda, "is_bf16_supported", lambda: True)
+    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda idx: _FakeProps(8))
     assert _runner("cuda", "auto")._resolve_dtype() is torch.bfloat16
 
 
-def test_resolve_dtype_auto_on_non_bf16_gpu_is_float16(monkeypatch):
+def test_resolve_dtype_auto_on_turing_gpu_is_float16(monkeypatch):
     import torch
 
+    # Turing (T4, major 7) reports emulated bf16 via is_bf16_supported() but has
+    # no native bf16, so "auto" must pick fp16 there — gate on the major version.
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
-    monkeypatch.setattr(torch.cuda, "is_bf16_supported", lambda: False)
+    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda idx: _FakeProps(7))
     assert _runner("cuda", "auto")._resolve_dtype() is torch.float16

@@ -64,7 +64,13 @@ class ModelRunner:
 
         if self.config.device == "cpu":
             return torch.float32
-        if torch.cuda.is_available() and torch.cuda.is_bf16_supported():
+        # Gate on compute capability, not torch.cuda.is_bf16_supported(): recent
+        # PyTorch has that helper return True on Turing (T4) and other pre-Ampere
+        # GPUs by counting *emulated* bf16, which is ~3x slower than native fp16
+        # on those cards. Native bf16 starts at Ampere (sm_80, major >= 8); below
+        # that we want fp16. This keeps "auto" fast on the T4/P100 common on free
+        # Colab/Kaggle.
+        if torch.cuda.is_available() and torch.cuda.get_device_properties(0).major >= 8:
             return torch.bfloat16
         return torch.float16
 
