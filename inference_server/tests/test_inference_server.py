@@ -71,6 +71,22 @@ def test_generate_minimal_valid_request(server_url: str) -> None:
     assert perf["tokens_per_second"] >= 0
 
 
+def test_generate_accepts_system_prompt(server_url: str) -> None:
+    """An optional system_prompt seeds a system turn ahead of the user turn."""
+    resp = _generate(
+        server_url,
+        {"prompt": "Write a Python function that adds two numbers.",
+         "system_prompt": "You are a terse assistant that only writes code.",
+         "generation_params": {"max_new_tokens": 16}},
+    )
+    assert resp.status_code == 200
+    conversation = resp.json()["conversation"]
+    # The system turn is preserved verbatim ahead of the user turn.
+    assert [turn["role"] for turn in conversation[:2]] == ["system", "user"]
+    assert conversation[0]["content"] == "You are a terse assistant that only writes code."
+    assert conversation[1]["content"] == "Write a Python function that adds two numbers."
+
+
 def test_generate_respects_token_budget(server_url: str) -> None:
     """The model must not emit more than max_new_tokens new tokens."""
     max_new_tokens = 8
@@ -304,6 +320,10 @@ INVALID_BODIES = {
         "prompt": "hi", "generation_params": {"max_new_tokens": 8, "bogus": 1}},
     "wrong_type_max_new_tokens": {
         "prompt": "hi", "generation_params": {"max_new_tokens": "eight"}},
+    "empty_system_prompt": {
+        "prompt": "hi", "generation_params": {"max_new_tokens": 8}, "system_prompt": ""},
+    "whitespace_system_prompt": {
+        "prompt": "hi", "generation_params": {"max_new_tokens": 8}, "system_prompt": "  "},
 }
 
 

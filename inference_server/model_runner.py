@@ -10,7 +10,7 @@ import json
 import logging
 import re
 import time
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -78,9 +78,19 @@ class ModelRunner:
         self._ready = True
         logger.info("Model loaded and ready.")
 
-    def generate(self, prompt: str, params: GenerationParams) -> Tuple[List[Dict], Dict]:
+    def generate(
+        self,
+        prompt: str,
+        params: GenerationParams,
+        system_prompt: Optional[str] = None,
+    ) -> Tuple[List[Dict], Dict]:
         """Generate a response for ``prompt``, running the agent loop if tools
         are configured.
+
+        When ``system_prompt`` is given, the conversation is seeded with a
+        ``role="system"`` turn ahead of the user prompt; otherwise the message
+        list starts at the user turn and any system prompt comes only from the
+        model's own chat template.
 
         Returns (conversation, performance_dict). ``conversation`` is a
         chat-format list of message dicts. Without tools it is simply
@@ -107,7 +117,10 @@ class ModelRunner:
         # None here keeps the no-tools path byte-for-byte the original prompt.
         tools_schema = [t.json_schema() for t in self._tools] or None
 
-        messages: List[Dict] = [{"role": "user", "content": prompt}]
+        messages: List[Dict] = []
+        if system_prompt is not None:
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append({"role": "user", "content": prompt})
         total_time = 0.0
         total_tokens = 0
         model_calls = 0

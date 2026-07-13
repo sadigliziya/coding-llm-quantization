@@ -49,12 +49,27 @@ class GenerateRequest(BaseModel):
     # Required: GenerationParams itself requires max_new_tokens, so the caller
     # must always supply generation_params with at least a token budget.
     generation_params: GenerationParams
+    # Optional: when provided, seeds the conversation with a system turn ahead of
+    # the user prompt. When omitted, behaviour is unchanged and any system prompt
+    # comes only from the model's own chat template.
+    system_prompt: Optional[str] = Field(
+        default=None, description="Optional system prompt prepended to the conversation."
+    )
 
     @field_validator("prompt")
     @classmethod
     def _prompt_not_blank(cls, value: str) -> str:
         if not value.strip():
             raise ValueError("prompt must not be empty or whitespace only")
+        return value
+
+    @field_validator("system_prompt")
+    @classmethod
+    def _system_prompt_not_blank(cls, value: Optional[str]) -> Optional[str]:
+        # Reject an explicitly-supplied blank system prompt: sending "" or
+        # whitespace is a caller mistake, distinct from omitting the field (None).
+        if value is not None and not value.strip():
+            raise ValueError("system_prompt must not be empty or whitespace only")
         return value
 
 

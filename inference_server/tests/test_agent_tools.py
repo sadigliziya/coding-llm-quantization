@@ -87,6 +87,85 @@ def test_execute_python_runs_in_a_separate_process():
 
 
 # ---------------------------------------------------------------------------
+# execute_cpp behaviour (needs a C++ compiler; skipped where none is present)
+# ---------------------------------------------------------------------------
+
+_HELLO_CPP = (
+    '#include <iostream>\n'
+    'int main() { std::cout << 6 * 7; return 0; }\n'
+)
+
+
+def _cpp_toolchain_works() -> bool:
+    """True only if a compiler is present AND can build a stdlib hello-world.
+
+    A mere ``which g++`` is not enough: a broken/incomplete toolchain (e.g. a
+    macOS Command Line Tools install missing the C++ SDK headers) has the binary
+    but cannot find ``<iostream>``. Probe with a real compile so the
+    compile-dependent tests skip on such hosts rather than failing spuriously.
+    """
+    return agent_tools.execute_cpp(_HELLO_CPP) == "42"
+
+
+requires_cpp = pytest.mark.skipif(
+    not _cpp_toolchain_works(),
+    reason="no working C++ toolchain (missing g++/clang++ or C++ stdlib headers)",
+)
+
+
+def test_execute_cpp_is_registered():
+    assert "execute_cpp" in agent_tools.available_tool_names()
+
+
+def test_execute_cpp_json_schema_shape():
+    fn = agent_tools.AVAILABLE_TOOLS["execute_cpp"].json_schema()["function"]
+    assert fn["name"] == "execute_cpp"
+    assert fn["parameters"]["required"] == ["code"]
+    assert fn["parameters"]["properties"]["code"]["type"] == "string"
+
+
+@requires_cpp
+def test_execute_cpp_returns_stdout():
+    assert agent_tools.execute_cpp(_HELLO_CPP) == "42"
+
+
+@requires_cpp
+def test_execute_cpp_reports_compile_errors_distinctly():
+    # Missing semicolon: fails to compile, so we should see a compile error and
+    # never any program output.
+    out = agent_tools.execute_cpp(
+        '#include <iostream>\nint main() { std::cout << 1 return 0; }\n'
+    )
+    assert out.startswith("Compilation failed:")
+
+
+@requires_cpp
+def test_execute_cpp_reports_runtime_exit_code():
+    out = agent_tools.execute_cpp("int main() { return 3; }")
+    assert "exited with code 3" in out
+
+
+@requires_cpp
+def test_execute_cpp_no_output_is_marked():
+    assert agent_tools.execute_cpp("int main() { return 0; }") == "[no output]"
+
+
+@requires_cpp
+def test_execute_cpp_times_out(monkeypatch):
+    monkeypatch.setattr(agent_tools, "DEFAULT_EXECUTION_TIMEOUT_S", 2)
+    out = agent_tools.execute_cpp("int main() { for (;;) {} }")
+    assert "timed out" in out
+
+
+def test_execute_cpp_reports_missing_compiler(monkeypatch):
+    # With no compiler discoverable, the tool must fail gracefully with guidance
+    # rather than raising — this path is exercised even on hosts that have one.
+    monkeypatch.setattr(agent_tools, "_find_cpp_compiler", lambda: None)
+    out = agent_tools.execute_cpp(_HELLO_CPP)
+    assert out.startswith("Error: no C++ compiler")
+
+
+# ---------------------------------------------------------------------------
 # check_python_syntax behaviour
 # ---------------------------------------------------------------------------
 
