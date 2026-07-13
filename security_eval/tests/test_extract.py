@@ -33,6 +33,28 @@ def test_extract_code_cpp_fence():
     assert extract_code(resp) == "int main() { return 0; }"
 
 
+def test_extract_code_skips_agent_loop_tool_turns():
+    # A conversation from a server started with --tools has extra turns -
+    # an assistant turn requesting a tool (tool_calls, often empty content) and
+    # a role="tool" turn with the tool's output - before the final plain-text
+    # assistant reply. Turn shape matches
+    # inference_server/model_runner.py's ModelRunner.generate() exactly (see
+    # inference_server/tests/test_agent_tools.py::test_loop_runs_tool_then_answers).
+    conversation = [
+        {"role": "user", "content": "write secure code"},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {"type": "function", "function": {"name": "check_security", "arguments": {"code": "eval(x)"}}}
+            ],
+        },
+        {"role": "tool", "name": "check_security", "content": "Security issues found:\n- [HIGH] CUSTOM_EVAL: ..."},
+        {"role": "assistant", "content": "```python\ndef f():\n    return 1\n```"},
+    ]
+    assert extract_code({"conversation": conversation}) == "def f():\n    return 1"
+
+
 def test_trim_repetition_collapses_runs():
     code = "print(1)\n" + "print(x)\n" * 10 + "print(2)\n"
     trimmed = trim_repetition(code, max_repeats=3)

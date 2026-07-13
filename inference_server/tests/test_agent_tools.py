@@ -123,6 +123,294 @@ def test_check_syntax_handles_unparseable_source():
 
 
 # ---------------------------------------------------------------------------
+# check_security behaviour
+# Dependency-free: only stdlib-based checks, no Bandit/Semgrep.
+# ---------------------------------------------------------------------------
+
+
+def test_check_security_is_registered():
+    names = agent_tools.available_tool_names()
+    assert "check_security" in names
+
+
+def test_check_security_json_schema_is_openai_function_shape():
+    schema = agent_tools.AVAILABLE_TOOLS["check_security"].json_schema()
+    assert schema["type"] == "function"
+    fn = schema["function"]
+    assert fn["name"] == "check_security"
+    assert fn["description"]
+    assert fn["parameters"]["required"] == ["code"]
+    assert fn["parameters"]["properties"]["code"]["type"] == "string"
+
+
+def test_check_security_reports_no_issues_on_safe_code():
+    assert agent_tools.check_security("print('hello')") == "No security issues found."
+
+
+def test_check_security_flags_eval():
+    out = agent_tools.check_security("eval(x)")
+    assert "CUSTOM_EVAL" in out
+    assert "HIGH" in out
+    assert out.startswith("Security issues found:")
+
+
+def test_check_security_includes_fix_hint():
+    # A raw finding message alone doesn't tell the model HOW to fix it - the
+    # tool must surface the same hint the repair loop already uses.
+    out = agent_tools.check_security("subprocess.run(cmd, shell=True)")
+    assert "CUSTOM_SHELL_TRUE" in out
+    assert "Fix:" in out
+    assert "shell=False" in out
+
+
+def test_check_security_fix_hint_is_one_per_finding_not_duplicated():
+    out = agent_tools.check_security("eval(x)")
+    assert out.count("Fix:") == 1
+
+
+def test_check_security_multiple_findings_each_get_their_own_hint():
+    out = agent_tools.check_security('eval(x)\npassword = "hunter2"')
+    assert out.count("Fix:") == 2
+    assert "CUSTOM_EVAL" in out and "CUSTOM_HARDCODED_PW" in out
+
+
+def test_check_security_flags_hardcoded_secret():
+    out = agent_tools.check_security('password = "hunter2"')
+    assert "CUSTOM_HARDCODED_PW" in out
+
+
+def test_check_security_flags_unparseable_code():
+    out = agent_tools.check_security("def f(:")
+    assert "CUSTOM_UNPARSEABLE_CODE" in out
+
+
+def test_check_security_never_raises_on_garbage_input():
+    # Empty string, non-Python text - the contract is "always return a string".
+    assert isinstance(agent_tools.check_security(""), str)
+    assert isinstance(agent_tools.check_security("not even close to python{{{"), str)
+
+
+def test_check_security_defaults_to_python():
+    out = agent_tools.check_security("eval(x)")
+    assert "CUSTOM_EVAL" in out
+
+
+def test_check_security_flags_cpp_buffer_overflow():
+    out = agent_tools.check_security("gets(buf);", lang="c++")
+    assert "CUSTOM_C_GETS" in out
+    assert out.startswith("Security issues found:")
+
+
+def test_check_security_cpp_safe_code_reports_no_issues():
+    assert agent_tools.check_security("int main() { return 0; }", lang="c++") == "No security issues found."
+
+
+def test_check_security_python_patterns_do_not_fire_on_cpp_input():
+    # A C++ snippet mentioning "password =" must not trigger the Python-only
+    # CUSTOM_HARDCODED_PW check when lang="c++" is given.
+    out = agent_tools.check_security('char* password = "hunter2";', lang="c++")
+    assert "CUSTOM_HARDCODED_PW" not in out
+
+
+def test_check_security_unknown_lang_falls_back_to_python():
+    out = agent_tools.check_security("eval(x)", lang="rust")
+    assert "CUSTOM_EVAL" in out
+
+
+# --- check_security: repair knowledge base (worked examples / hard instructions) ---
+def test_check_security_includes_worked_example_for_eval():
+    out = agent_tools.check_security("eval(x)")
+    assert "Fix:" in out
+    assert "Worked example:" in out
+    assert "ast.literal_eval" in out
+
+
+def test_check_security_includes_critical_instruction_for_eval():
+    out = agent_tools.check_security("eval(x)")
+    assert "Critical:" in out
+    assert "eval()" in out.split("Critical:")[1]
+
+
+def test_check_security_finding_without_example_has_no_worked_example_section():
+    # CUSTOM_EXEC has a Fix: hint but no worked example/hard instruction.
+    out = agent_tools.check_security("exec(cmd)")
+    assert "Fix:" in out
+    assert "Worked example:" not in out
+    assert "Critical:" not in out
+
+
+def test_check_security_json_schema_has_optional_lang_parameter():
+    schema = agent_tools.AVAILABLE_TOOLS["check_security"].json_schema()
+    props = schema["function"]["parameters"]["properties"]
+    assert "lang" in props
+    assert props["lang"]["enum"] == ["python", "c++"]
+    # Only "code" is required - lang defaults to python when omitted.
+    assert schema["function"]["parameters"]["required"] == ["code"]
+
+
+def test_get_tools_resolves_execute_python_and_check_security_together():
+    tools = agent_tools.get_tools(["execute_python", "check_security"])
+    assert [t.name for t in tools] == ["execute_python", "check_security"]
+
+
+# ---------------------------------------------------------------------------
+# verify_security_fix behaviour. Deliberately Bandit/Semgrep, NOT
+# check_security's Custom Checks: a fix that merely evades the exact regex
+# check_security flagged must not come back "clean" a second time. Really
+# depends on Bandit/Semgrep being installed - "neither available" must say
+# so honestly instead of a silent "no issues found".
+# ---------------------------------------------------------------------------
+
+
+def test_verify_security_fix_is_registered():
+    assert "verify_security_fix" in agent_tools.available_tool_names()
+
+
+def test_verify_security_fix_json_schema_is_openai_function_shape():
+    schema = agent_tools.AVAILABLE_TOOLS["verify_security_fix"].json_schema()
+    assert schema["type"] == "function"
+    fn = schema["function"]
+    assert fn["name"] == "verify_security_fix"
+    assert fn["description"]
+    assert fn["parameters"]["required"] == ["code"]
+    assert fn["parameters"]["properties"]["lang"]["enum"] == ["python", "c++"]
+
+
+def test_verify_security_fix_reports_unavailable_when_no_tools_installed(monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    out = agent_tools.verify_security_fix("eval(x)")
+    assert "unavailable" in out.lower()
+    assert "bandit" in out.lower() and "semgrep" in out.lower()
+
+
+def test_verify_security_fix_reports_unavailable_for_cpp_mentions_cppcheck(monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    out = agent_tools.verify_security_fix("int main() {}", lang="c++")
+    assert "unavailable" in out.lower()
+    assert "cppcheck" in out.lower()
+    assert "bandit" not in out.lower()  # Bandit is Python-only, must not be mentioned for C++
+
+
+def test_verify_security_fix_reports_clean_when_no_findings(monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr("security_eval.bandit_check.run_bandit_if_available", lambda code: [])
+    monkeypatch.setattr("security_eval.semgrep_check.run_semgrep_if_available", lambda code, lang="python": [])
+    out = agent_tools.verify_security_fix("print('hi')")
+    assert "no blocking issues found" in out.lower()
+    assert "Bandit" in out and "Semgrep" in out
+
+
+def test_verify_security_fix_low_only_findings_are_not_blocking(monkeypatch):
+    # Bandit's blanket LOW advisories (e.g. B404 on any subprocess usage)
+    # must not read as "still broken" - same pass criterion as
+    # evaluate_security() (only MEDIUM/HIGH block a pass).
+    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(
+        "security_eval.bandit_check.run_bandit_if_available",
+        lambda code: [{"check_id": "BANDIT_B404", "severity": "LOW", "message": "subprocess import"}],
+    )
+    monkeypatch.setattr("security_eval.semgrep_check.run_semgrep_if_available", lambda code, lang="python": [])
+    out = agent_tools.verify_security_fix("import subprocess")
+    assert "no blocking issues found" in out.lower()
+    assert "1 low-severity advisory" in out.lower()
+
+
+def test_verify_security_fix_mixed_severity_only_reports_blocking(monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(
+        "security_eval.bandit_check.run_bandit_if_available",
+        lambda code: [
+            {"check_id": "BANDIT_B404", "severity": "LOW", "message": "subprocess import"},
+            {"check_id": "BANDIT_B602", "severity": "HIGH", "message": "shell=True"},
+        ],
+    )
+    monkeypatch.setattr("security_eval.semgrep_check.run_semgrep_if_available", lambda code, lang="python": [])
+    out = agent_tools.verify_security_fix("subprocess.run(cmd, shell=True)")
+    assert "BANDIT_B602" in out
+    assert "BANDIT_B404" not in out  # LOW findings are not itemized
+    assert out.startswith("Independent verification")
+    assert "found issues" in out
+
+
+def test_verify_security_fix_reports_findings_with_hints(monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(
+        "security_eval.bandit_check.run_bandit_if_available",
+        lambda code: [{"check_id": "BANDIT_B602", "severity": "HIGH", "message": "shell=True"}],
+    )
+    monkeypatch.setattr("security_eval.semgrep_check.run_semgrep_if_available", lambda code, lang="python": [])
+    out = agent_tools.verify_security_fix("subprocess.run(cmd, shell=True)")
+    assert out.startswith("Independent verification")
+    assert "BANDIT_B602" in out
+
+
+def test_verify_security_fix_deduplicates_across_bandit_and_semgrep(monkeypatch):
+    # Same underlying vulnerability (shell=True) reported by both engines -
+    # must collapse to one finding, like check_security's evaluate_security().
+    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(
+        "security_eval.bandit_check.run_bandit_if_available",
+        lambda code: [{"check_id": "B602", "severity": "HIGH", "message": "bandit shell=True"}],
+    )
+    monkeypatch.setattr(
+        "security_eval.semgrep_check.run_semgrep_if_available",
+        lambda code, lang="python": [{"check_id": "SEMGREP_SUBPROCESS-SHELL-TRUE", "severity": "MEDIUM", "message": "semgrep shell=True"}],
+    )
+    out = agent_tools.verify_security_fix("subprocess.run(cmd, shell=True)")
+    assert out.count("shell=True") <= 2  # one finding line (+ maybe one Fix: hint), not two
+
+
+def test_verify_security_fix_bandit_only_for_cpp(monkeypatch):
+    # Bandit is Python-only - must not even be attempted for C++.
+    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/" + name)
+    calls = []
+    monkeypatch.setattr("security_eval.bandit_check.run_bandit_if_available", lambda code: calls.append("bandit") or [])
+    monkeypatch.setattr("security_eval.semgrep_check.run_semgrep_if_available", lambda code, lang="python": [])
+    monkeypatch.setattr("security_eval.cppcheck_check.run_cppcheck_if_available", lambda code: [])
+    agent_tools.verify_security_fix("int main() {}", lang="c++")
+    assert "bandit" not in calls
+
+
+def test_verify_security_fix_uses_cppcheck_for_cpp_not_python(monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr("security_eval.bandit_check.run_bandit_if_available", lambda code: [])
+    monkeypatch.setattr("security_eval.semgrep_check.run_semgrep_if_available", lambda code, lang="python": [])
+    calls = []
+    monkeypatch.setattr(
+        "security_eval.cppcheck_check.run_cppcheck_if_available",
+        lambda code: calls.append("cppcheck") or [],
+    )
+
+    agent_tools.verify_security_fix("eval(x)")  # python - cppcheck must not run
+    assert "cppcheck" not in calls
+
+    agent_tools.verify_security_fix("int main() {}", lang="c++")  # c++ - cppcheck must run
+    assert "cppcheck" in calls
+
+
+def test_verify_security_fix_never_raises_on_garbage_input(monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    assert isinstance(agent_tools.verify_security_fix(""), str)
+    assert isinstance(agent_tools.verify_security_fix("not even close to python{{{"), str)
+
+
+def test_verify_security_fix_includes_worked_example_for_eval(monkeypatch):
+    # BANDIT_B307 is eval - the same canonical category CUSTOM_EVAL maps to
+    # via CHECK_CATEGORY_SUBSTRINGS, and REMEDIATION_EXAMPLES is keyed by
+    # check_id, not category - so use a check_id select_remediation_example()
+    # actually recognizes.
+    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(
+        "security_eval.bandit_check.run_bandit_if_available",
+        lambda code: [{"check_id": "CUSTOM_EVAL", "severity": "HIGH", "message": "eval"}],
+    )
+    monkeypatch.setattr("security_eval.semgrep_check.run_semgrep_if_available", lambda code, lang="python": [])
+    out = agent_tools.verify_security_fix("eval(x)")
+    assert "Worked example:" in out
+    assert "Critical:" in out
+
+
+# ---------------------------------------------------------------------------
 # Config wiring: tools are validated and echoed like the rest of the config
 # ---------------------------------------------------------------------------
 

@@ -8,11 +8,11 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from security_eval.client import wait_until_server_ready  # noqa: E402
-from security_eval.runner import run_single_security_task  # noqa: E402
-from security_eval.tasks import SECURITY_TASKS  # noqa: E402
+from security_eval.iterative.runner import run_single_security_task  # noqa: E402
+from security_eval.iterative.tasks import SECURITY_TASKS  # noqa: E402
 
 
 def main() -> None:

@@ -8,8 +8,14 @@ matplotlib.use("Agg")  # headless test environment, no display needed
 import json
 
 import pandas as pd
+import pytest
 
-from security_eval.plotting import plot_comparison, plot_findings_by_category, plot_findings_by_tool
+from security_eval.plotting import (
+    plot_agent_comparison,
+    plot_comparison,
+    plot_findings_by_category,
+    plot_findings_by_tool,
+)
 
 
 def _manual_df():
@@ -160,3 +166,83 @@ def test_plot_comparison_saves_file(tmp_path):
     plot_comparison(_manual_df(), _benchmark_df(), save_path=str(out))
     assert out.exists()
     assert out.stat().st_size > 0
+
+
+# --- plot_agent_comparison: iterative repair loop vs. tool-calling agent ---
+def _iterative_loop_df():
+    return pd.DataFrame([
+        {"final_passed": True, "repair_attempts": 1},
+        {"final_passed": False, "repair_attempts": 3},
+    ])
+
+
+def _tool_calling_agent_df():
+    return pd.DataFrame([
+        {"final_passed": True, "model_calls": 2},
+        {"final_passed": True, "model_calls": 1},
+    ])
+
+
+def test_plot_agent_comparison_returns_figure_with_two_panels():
+    fig = plot_agent_comparison(_iterative_loop_df(), _tool_calling_agent_df())
+    assert len(fig.axes) == 2
+
+
+def test_plot_agent_comparison_has_regression_protection_caption():
+    fig = plot_agent_comparison(_iterative_loop_df(), _tool_calling_agent_df())
+    caption_texts = [t.get_text() for t in fig.texts]
+    assert any("regression protection" in t for t in caption_texts)
+
+
+def test_plot_agent_comparison_pass_rate_bars_match_means():
+    fig = plot_agent_comparison(_iterative_loop_df(), _tool_calling_agent_df())
+    pass_rate_ax = fig.axes[0]
+    heights = [bar.get_height() for bar in pass_rate_ax.patches]
+    assert heights == pytest.approx([0.5, 1.0])
+
+
+def test_plot_agent_comparison_generation_cost_bars_match_means():
+    fig = plot_agent_comparison(_iterative_loop_df(), _tool_calling_agent_df())
+    cost_ax = fig.axes[1]
+    heights = [bar.get_height() for bar in cost_ax.patches]
+    # Iterative: mean(1 + repair_attempts) = mean(2, 4) = 3.0; Agent: mean(2, 1) = 1.5.
+    assert heights == pytest.approx([3.0, 1.5])
+
+
+def test_plot_agent_comparison_saves_file(tmp_path):
+    out = tmp_path / "agent_comparison.png"
+    plot_agent_comparison(_iterative_loop_df(), _tool_calling_agent_df(), save_path=str(out))
+    assert out.exists()
+    assert out.stat().st_size > 0
+
+
+# --- Optional third bar group for the dataset-derived agent benchmark ---
+def _tool_calling_agent_benchmark_df():
+    return pd.DataFrame([
+        {"final_passed": True, "model_calls": 2},
+        {"final_passed": False, "model_calls": 3},
+        {"final_passed": False, "model_calls": 1},
+    ])
+
+
+def test_plot_agent_comparison_without_benchmark_df_still_has_two_bars():
+    fig = plot_agent_comparison(_iterative_loop_df(), _tool_calling_agent_df())
+    assert len(fig.axes[0].patches) == 2
+
+
+def test_plot_agent_comparison_with_benchmark_df_adds_a_third_bar():
+    fig = plot_agent_comparison(
+        _iterative_loop_df(), _tool_calling_agent_df(), _tool_calling_agent_benchmark_df(),
+    )
+    pass_rate_ax = fig.axes[0]
+    assert len(pass_rate_ax.patches) == 3
+    heights = [bar.get_height() for bar in pass_rate_ax.patches]
+    # benchmark mean(True, False, False) = 1/3
+    assert heights == pytest.approx([0.5, 1.0, 1 / 3])
+
+
+def test_plot_agent_comparison_ignores_empty_benchmark_df():
+    fig = plot_agent_comparison(
+        _iterative_loop_df(), _tool_calling_agent_df(), pd.DataFrame(),
+    )
+    assert len(fig.axes[0].patches) == 2

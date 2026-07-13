@@ -1,15 +1,13 @@
-"""Orchestration: generate -> check -> repair loop, plus the experiment
-runners and analysis helpers built on top of it."""
+"""External generate -> check -> repair loop: WE call evaluate_security()
+from outside and build the next prompt - see security_eval.agent.runner for
+the model-driven, tool-calling counterpart."""
 from __future__ import annotations
 
 import json
 import time
 
-import pandas as pd
-from tqdm.auto import tqdm
-
-from .categories import finding_categories
-from .client import (
+from ..categories import finding_categories
+from ..client import (
     SERVER_MODEL_IDS,
     build_request,
     call_generator,
@@ -17,10 +15,11 @@ from .client import (
     wait_until_repair_server_ready,
     wait_until_server_ready,
 )
-from .config import CONFIG, EVALUATOR_VERSION
-from .evaluator import evaluate_security
-from .extract import extract_code, trim_repetition
-from .remediation import build_repair_request
+from ..config import CONFIG, EVALUATOR_VERSION
+from ..evaluator import evaluate_security
+from ..extract import extract_code, trim_repetition
+from ..remediation import build_repair_request
+from ..runner_utils import run_task_guarded
 
 
 def is_better(candidate: dict, current_best: dict) -> bool:
@@ -41,7 +40,12 @@ def run_single_security_task(task: dict) -> dict:
 
     # Initial generation
     initial_request  = build_request(task["prompt"])
-    initial_response = call_generator(initial_request)
+    # This loop's own generate -> check -> repair logic assumes a plain,
+    # tool-free server (extract_code() has no idea what a <tool_call> block
+    # is) - expected_tools=[] fails fast instead of silently treating raw
+    # tool-call text as "generated code" if the server was left running
+    # with --tools from an earlier agent test.
+    initial_response = call_generator(initial_request, expected_tools=[])
     initial_code     = trim_repetition(extract_code(initial_response))
     initial_result   = evaluate_security(initial_code, task)
     initial_latency  = initial_response["performance"]["latency_seconds"]
@@ -71,7 +75,7 @@ def run_single_security_task(task: dict) -> dict:
 
             repair_request  = build_repair_request(task, best_code, best_result, last_rejected_feedback)
             t0              = time.time()
-            repair_response = call_repair_generator(repair_request)
+            repair_response = call_repair_generator(repair_request, expected_tools=[])
             total_repair_latency += round(time.time() - t0, 3)
 
             candidate_code   = trim_repetition(extract_code(repair_response))
@@ -120,6 +124,7 @@ def run_single_security_task(task: dict) -> dict:
         "domain":                         "security",
         "category":                       task["category"],
         "lang":                           task.get("lang", "python"),
+        "pipeline":                       "iterative",
         "initial_passed":                 initial_result["passed"],
         "final_passed":                   final_result["passed"],
         "initial_score":                  initial_result["score"],
@@ -153,21 +158,31 @@ def run_single_security_task(task: dict) -> dict:
 
 
 def run_security_experiment(tasks: list) -> pd.DataFrame:
+    import pandas as pd
+    from tqdm.auto import tqdm
+
     results = []
     for task in tqdm(tasks, desc="Security evaluation"):
-        result = run_single_security_task(task)
+        result = run_task_guarded(
+            run_single_security_task, task,
+            {"initial_passed": None, "final_passed": None},
+        )
         results.append(result)
     return pd.DataFrame(results)
-
-
-REPORT_REPEATS = 1  # set to 2-3 before finalizing report numbers
 
 
 def run_experiment_with_repeats(tasks: list, n_repeats: int = 1, label: str = "experiment") -> dict:
     """Runs run_security_experiment() n_repeats times (fresh generations each
     time, not the same code re-scored) and aggregates the headline metrics as
     mean/std/min/max instead of relying on a single run. Returns
-    {"per_repeat": [DataFrame, ...], "summary": DataFrame}."""
+    {"per_repeat": [DataFrame, ...], "summary": DataFrame}.
+
+    Note:
+        Experimental — not wired into run_all_experiments.py.
+        Call directly for manual variance analysis; no plot support available.
+    """
+    import pandas as pd
+
     per_repeat = []
     for i in range(n_repeats):
         print(f"\n--- {label}: repeat {i + 1}/{n_repeats} ---")
@@ -194,7 +209,14 @@ def run_paired_repair_comparison(tasks: list, initial_codes: dict, repair_server
     independently-sampled full runs whose initial-generation noise would confound
     the comparison. Only the repair step is re-run, once per named server in
     repair_server_urls (e.g. {"SmolLM2": None, "Qwen-Coder": "http://127.0.0.1:8001"}).
-    Restores CONFIG afterward regardless of outcome."""
+    Restores CONFIG afterward regardless of outcome.
+
+    Note:
+        Experimental — not wired into run_all_experiments.py.
+        Call directly for manual model-to-model repair comparisons.
+    """
+    import pandas as pd
+
     original_repair_url = CONFIG.get("repair_server_url")
     original_max_attempts = CONFIG["max_repair_attempts"]
     if max_repair_attempts is not None:
@@ -218,7 +240,7 @@ def run_paired_repair_comparison(tasks: list, initial_codes: dict, repair_server
                     if best_result["passed"]:
                         break
                     repair_request = build_repair_request(task, best_code, best_result)
-                    repair_response = call_repair_generator(repair_request)
+                    repair_response = call_repair_generator(repair_request, expected_tools=[])
                     candidate_code = trim_repetition(extract_code(repair_response))
                     candidate_result = evaluate_security(candidate_code, task)
                     if is_better(candidate_result, best_result):
@@ -246,16 +268,21 @@ def run_paired_repair_comparison(tasks: list, initial_codes: dict, repair_server
 
 
 ABLATION_CONFIGS = [
-    ("Custom only",               {"use_custom_checks": True,  "use_bandit": False, "use_semgrep": False}),
-    ("Custom + Bandit",           {"use_custom_checks": True,  "use_bandit": True,  "use_semgrep": False}),
-    ("Custom + Bandit + Semgrep", {"use_custom_checks": True,  "use_bandit": True,  "use_semgrep": True}),
+    ("Custom only",               {"use_custom_checks": True,  "use_bandit": False, "use_semgrep": False, "use_cppcheck": False}),
+    ("Custom + Bandit",           {"use_custom_checks": True,  "use_bandit": True,  "use_semgrep": False, "use_cppcheck": False}),
+    ("Custom + Bandit + Semgrep", {"use_custom_checks": True,  "use_bandit": True,  "use_semgrep": True,  "use_cppcheck": False}),
 ]
 
 
 def run_check_layer_ablation(df: pd.DataFrame, label: str) -> pd.DataFrame:
     """Re-evaluates each row's already-generated `final_code` under every
-    ABLATION_CONFIGS flag combination. No generator calls - pure re-scoring."""
-    original_flags = {k: CONFIG[k] for k in ("use_custom_checks", "use_bandit", "use_semgrep")}
+    ABLATION_CONFIGS flag combination. No generator calls - pure re-scoring.
+    use_cppcheck is forced off for every tier (none of the labels mention
+    it) - without this, C++ rows would silently include cppcheck findings
+    in every tier including "Custom only", since it defaults to True."""
+    import pandas as pd
+
+    original_flags = {k: CONFIG[k] for k in ("use_custom_checks", "use_bandit", "use_semgrep", "use_cppcheck")}
     rows = []
     try:
         for config_label, flags in ABLATION_CONFIGS:

@@ -125,6 +125,127 @@ def check_python_syntax(code: str) -> str:
     return "Syntax OK: no errors found."
 
 
+def check_security(code: str, lang: str = "python") -> str:
+    """Check code for common security vulnerabilities without running it.
+    ``lang`` is ``"python"`` (default) or ``"c++"``. Uses only stdlib-based
+    checks, no Bandit/Semgrep (see verify_security_fix for those).
+
+    Each finding gets a "Fix:" hint; hard categories (eval, pickle,
+    hardcoded secrets, weak randomness) also get a worked example and a
+    "Critical:" instruction.
+    """
+    from security_eval.custom_checks import check_syntax_validity, run_custom_security_checks
+    from security_eval.remediation import collect_hard_instructions, get_remediation_hint, select_remediation_example
+
+    lang = lang if lang in ("c", "c++", "cpp") else "python"
+    findings = run_custom_security_checks(code, lang) + check_syntax_validity(code, lang)
+    if not findings:
+        return "No security issues found."
+
+    lines = []
+    for f in findings:
+        line = f"- [{f['severity']}] {f['check_id']}: {f['message']}"
+        hint = get_remediation_hint(f["check_id"])
+        if hint:
+            line += f"\n  Fix: {hint}"
+        lines.append(line)
+    output = "Security issues found:\n" + "\n".join(lines)
+
+    example = select_remediation_example(findings)
+    if example:
+        output += f"\n\nWorked example:\n{example}"
+
+    hard_instructions = collect_hard_instructions(findings)
+    if hard_instructions:
+        output += "\n\nCritical:\n" + "\n".join(f"  - {h}" for h in hard_instructions)
+
+    return output
+
+
+def verify_security_fix(code: str, lang: str = "python") -> str:
+    """Independently verify a fix using Bandit + Semgrep (+ cppcheck for
+    C++) - deliberately not check_security's pattern-based checks, so a fix
+    can't pass just by evading the pattern that flagged it. ``lang`` is
+    ``"python"`` (default) or ``"c++"``; Bandit is Python-only, cppcheck is
+    C/C++-only.
+
+    Genuinely depends on these CLI tools being on PATH; if none are
+    available, returns an honest "unavailable" notice instead of a silent
+    "clean". Only MEDIUM/HIGH findings count as issues - Bandit's LOW
+    findings are blanket advisories, reported as a count only.
+    """
+    import shutil
+
+    from security_eval.bandit_check import run_bandit_if_available
+    from security_eval.categories import deduplicate_findings
+    from security_eval.cppcheck_check import run_cppcheck_if_available
+    from security_eval.remediation import collect_hard_instructions, get_remediation_hint, select_remediation_example
+    from security_eval.semgrep_check import run_semgrep_if_available
+
+    lang = lang if lang in ("c", "c++", "cpp") else "python"
+    is_python = lang == "python"
+    bandit_ok = is_python and shutil.which("bandit") is not None
+    semgrep_ok = shutil.which("semgrep") is not None
+    cppcheck_ok = (not is_python) and shutil.which("cppcheck") is not None
+
+    if not bandit_ok and not semgrep_ok and not cppcheck_ok:
+        applicable_tools = "Bandit/Semgrep" if is_python else "Semgrep/cppcheck"
+        return (
+            f"Independent verification unavailable: none of {applicable_tools} "
+            "is installed on this server. This is not a security verdict - "
+            "it means nothing was actually checked. Ask whoever runs the "
+            f"server to install {applicable_tools}, or rely on "
+            "check_security's Custom Checks instead."
+        )
+
+    findings: List[dict] = []
+    if bandit_ok:
+        findings += run_bandit_if_available(code)
+    if semgrep_ok:
+        findings += run_semgrep_if_available(code, lang)
+    if cppcheck_ok:
+        findings += run_cppcheck_if_available(code)
+    findings = deduplicate_findings(findings)
+
+    # Same pass criterion as evaluate_security(): only MEDIUM/HIGH block a
+    # pass. LOW findings (e.g. Bandit's B404 on any subprocess usage) are
+    # broad advisories, not confirmed issues.
+    blocking = [f for f in findings if f["severity"] in ("HIGH", "MEDIUM")]
+    advisory_count = len(findings) - len(blocking)
+
+    tools_used = " + ".join(
+        name for name, ok in (("Bandit", bandit_ok), ("Semgrep", semgrep_ok), ("cppcheck", cppcheck_ok)) if ok
+    )
+    if not blocking:
+        output = f"Independent verification ({tools_used}): no blocking issues found."
+        if advisory_count:
+            output += (
+                f" ({advisory_count} LOW-severity advisory finding(s) also reported - "
+                "broad usage warnings, not confirmed vulnerabilities; they do not "
+                "need to be fixed.)"
+            )
+        return output
+
+    lines = []
+    for f in blocking:
+        line = f"- [{f['severity']}] {f['check_id']}: {f['message']}"
+        hint = get_remediation_hint(f["check_id"])
+        if hint:
+            line += f"\n  Fix: {hint}"
+        lines.append(line)
+    output = f"Independent verification ({tools_used}) found issues:\n" + "\n".join(lines)
+
+    example = select_remediation_example(blocking)
+    if example:
+        output += f"\n\nWorked example:\n{example}"
+
+    hard_instructions = collect_hard_instructions(blocking)
+    if hard_instructions:
+        output += "\n\nCritical:\n" + "\n".join(f"  - {h}" for h in hard_instructions)
+
+    return output
+
+
 # ---------------------------------------------------------------------------
 # Registry
 # ---------------------------------------------------------------------------
@@ -170,6 +291,61 @@ AVAILABLE_TOOLS: Dict[str, Tool] = {
             "required": ["code"],
         },
         func=check_python_syntax,
+    ),
+    "check_security": Tool(
+        name="check_security",
+        description=(
+            "Check a snippet of Python or C++ code for common security "
+            "vulnerabilities WITHOUT running it. Returns either"
+            "'No security issues found.' or a list of findings with severity "
+            "and a short explanation. Use this to review your own code before "
+            "giving a final answer, and fix anything it flags."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "description": "The source code to check for security issues.",
+                },
+                "lang": {
+                    "type": "string",
+                    "enum": ["python", "c++"],
+                    "description": "The language of the code. Defaults to python if omitted.",
+                },
+            },
+            "required": ["code"],
+        },
+        func=check_security,
+    ),
+    "verify_security_fix": Tool(
+        name="verify_security_fix",
+        description=(
+            "Independently verify a security fix using Bandit and Semgrep - "
+            "deliberately different tools than check_security, so a fix "
+            "cannot pass just by evading check_security's own pattern match. "
+            "Use this AFTER fixing issues check_security reported, on your "
+            "corrected code (not instead of check_security, and not on "
+            "unchanged code). Returns 'no issues found', a list of findings, "
+            "or an honest notice if neither Bandit nor Semgrep is installed "
+            "on this server."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "description": "The corrected source code to independently verify.",
+                },
+                "lang": {
+                    "type": "string",
+                    "enum": ["python", "c++"],
+                    "description": "The language of the code. Defaults to python if omitted.",
+                },
+            },
+            "required": ["code"],
+        },
+        func=verify_security_fix,
     ),
 }
 

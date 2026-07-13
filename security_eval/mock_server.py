@@ -1,6 +1,7 @@
 """
 MockInferenceServer - a test double that satisfies the InferenceServer
-contract WITHOUT any model or live server. This is what lets run_demo.py and
+contract WITHOUT any model or live server. This is what lets
+iterative/run_demo.py and
 the test suite exercise the full pipeline without a network call, and is the
 proof that evaluation is decoupled from generation: the day a real server is
 available, you pass client.LiveInferenceServer instead and nothing else in

@@ -33,8 +33,7 @@ def extract_code(response: dict) -> str:
 
 def trim_repetition(code: str, max_repeats: int = 3) -> str:
     """Small models sometimes collapse into repeating the same line until the
-    token limit is hit (observed: the same print line repeated ~30 times in
-    a row). That wastes the token budget and provokes mid-statement
+    token limit is hit, wasting the token budget and provoking mid-statement
     truncation. Caps runs of more than max_repeats consecutive identical
     (stripped, non-empty) lines."""
     lines = code.splitlines()

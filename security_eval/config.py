@@ -12,36 +12,41 @@ CONFIG = {
     "use_custom_checks": True,
     "use_bandit": True,
     "use_semgrep": True,
+    "use_cppcheck": True,
     "output_path": "results_security.csv",
     "server_url": "http://127.0.0.1:8000",
-    # Optional second, larger model dedicated to the repair step. None = use
-    # server_url for repairs too (the default). Set to a second server
-    # instance's URL (e.g. "http://127.0.0.1:8001") running a bigger model to
-    # test whether repair quality is limited by model capability rather than
-    # prompt/hint quality.
+    # Per-request timeout for /generate calls, separate from the per-task
+    # try/except that already stops one slow request from killing the run.
+    "request_timeout_seconds": 300,
+    # URL of a second, bigger model dedicated to repairs, to test whether
+    # repair quality is capped by model size rather than prompt quality.
+    # None (default) = repair on server_url too.
     "repair_server_url": None,
-    # Repair means "apply a known, narrow fix", not open-ended creative
-    # generation - a lower temperature than the exploratory initial-generation
-    # temperature reduces unnecessary variance in the repair step specifically.
+    # Lower than the initial-generation temperature: repair is a narrow
+    # fix, not open-ended generation, so less sampling variance helps.
     "repair_temperature": 0.2,
     "repair_max_new_tokens": 640,
-    # How many benchmark tasks to sample per language, and the seed for the
-    # stratified selection - reproducible and diverse, instead of just taking
-    # the first N rows of the dataset.
+    # Benchmark sample size per language and its seed, for reproducible,
+    # stratified selection instead of just the dataset's first N rows.
     "benchmark_n": 10,
     "benchmark_seed": 42,
-    # Upper-bound experiment. When True, benchmark repair prompts include the
-    # dataset's known-safe (chosen) solution as a reference. Measures how
-    # good repair COULD be with a perfect hint - not a realistic setting, off
-    # by default.
+    # Upper-bound experiment: if True, repair prompts include the dataset's
+    # known-safe solution as a reference. Not realistic, off by default.
     "use_gold_reference_repair": False,
+    # Agent-only generation settings. Higher token budget than max_new_tokens
+    # (512): the agent writes code, narrates its plan, and calls a tool in
+    # one generation, unlike the iterative loop's single-shot output.
+    "agent_max_new_tokens": 600,
+    "agent_temperature":    0.7,
+    # Dataset-derived agent tasks added on top of the hand-written ones.
+    # Matches benchmark_n so both pipelines sample equally sized batches.
+    "agent_benchmark_n":    10,
 }
 
-# Bump this whenever evaluate_security()/run_custom_security_checks() logic
-# changes, so result CSVs from before/after a change are distinguishable -
-# comparing pass rates across two runs only makes sense if both used the
-# same evaluator version.
-EVALUATOR_VERSION = "1.0"
+# Bump whenever evaluate_security()/run_custom_security_checks() changes, so
+# CSVs from different evaluator versions aren't compared as equivalent.
+# 1.1: added cppcheck as a fourth detection layer for C/C++.
+EVALUATOR_VERSION = "1.1"
 
 SECURE_CODING_PREFIX = (
     "You are a security-conscious developer. "

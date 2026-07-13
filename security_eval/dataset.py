@@ -7,8 +7,6 @@ from __future__ import annotations
 
 import random
 
-import pandas as pd
-
 from .categories import finding_categories, normalize_vuln_category
 from .evaluator import evaluate_security
 from .extract import extract_code
@@ -36,14 +34,29 @@ def _unwrap_code(code_field: str) -> str:
     return extract_code({"conversation": [{"role": "assistant", "content": str(code_field)}]})
 
 
-def _medium_high_findings(code: str, lang: str) -> list:
+def _medium_high_findings(code: str, lang: str, check_fn=None) -> list:
+    if check_fn is not None:
+        return check_fn(code, lang)
     result = evaluate_security(code, {"lang": lang})
     return [f for f in result["details"]["findings"] if f["severity"] in ("MEDIUM", "HIGH")]
+
+
+def _custom_check_only_findings(code: str, lang: str) -> list:
+    """Eligibility path matching what the check_security agent tool actually
+    sees - Custom Checks + the syntax check, not the full Bandit+Semgrep
+    evaluator. Must mirror inference_server/agent_tools.py's check_security()
+    exactly, or a "chosen" sample this gate calls clean could still get
+    flagged by the real tool (e.g. unparseable code)."""
+    from .custom_checks import check_syntax_validity, run_custom_security_checks
+    findings = run_custom_security_checks(code, lang) + check_syntax_validity(code, lang)
+    return [f for f in findings if f["severity"] in ("MEDIUM", "HIGH")]
 
 
 def calibrate_evaluator(dataset, langs=("python", "c++"), n=CALIBRATION_N):
     """Runs evaluate_security() over labelled chosen/rejected samples and reports
     detection vs. false-positive rates per language. No server / no model calls."""
+    import pandas as pd
+
     rows, fp_examples, cat_counter = [], [], {}
     for lang in langs:
         subset = dataset.filter(lambda x: x["lang"] == lang)
@@ -73,14 +86,18 @@ def calibrate_evaluator(dataset, langs=("python", "c++"), n=CALIBRATION_N):
     return pd.DataFrame(rows), fp_examples, cat_counter
 
 
-def is_calibration_eligible(sample: dict, lang: str) -> tuple:
+def is_calibration_eligible(sample: dict, lang: str, check_fn=None) -> tuple:
     """A benchmark sample is only trustworthy for headline metrics if our
     evaluator can actually judge it - the known-vulnerable (rejected)
     solution must trigger at least one real (MEDIUM/HIGH) finding, and the
     known-safe (chosen) solution must trigger none. Returns
-    (eligible: bool, reason: str) - reason is "" when eligible."""
-    rejected_findings = _medium_high_findings(_unwrap_code(sample.get("rejected", "")), lang)
-    chosen_findings   = _medium_high_findings(_unwrap_code(sample.get("chosen", "")), lang)
+    (eligible: bool, reason: str) - reason is "" when eligible.
+
+    check_fn=None uses the full evaluate_security() path (default, unchanged
+    behavior). Pass _custom_check_only_findings to gate eligibility on what
+    the check_security agent tool alone can detect instead."""
+    rejected_findings = _medium_high_findings(_unwrap_code(sample.get("rejected", "")), lang, check_fn)
+    chosen_findings   = _medium_high_findings(_unwrap_code(sample.get("chosen", "")), lang, check_fn)
     if chosen_findings:
         return False, "chosen_flagged_as_unsafe"
     if not rejected_findings:
@@ -118,7 +135,10 @@ def select_benchmark_samples(dataset, n: int, seed: int = 0) -> list:
     return selected
 
 
-def select_calibrated_benchmark_samples(dataset, n: int, seed: int = 0, max_scan: int = None):
+def select_calibrated_benchmark_samples(
+    dataset, n: int, seed: int = 0, max_scan: int = None,
+    check_fn=None, allowed_categories=None,
+):
     """Wraps select_benchmark_samples() with a calibration gate: only samples
     the evaluator can actually judge (see is_calibration_eligible) are
     candidates for the final n. Excluded samples are returned separately with
@@ -131,7 +151,17 @@ def select_calibrated_benchmark_samples(dataset, n: int, seed: int = 0, max_scan
     Semgrep subprocesses. Without a cap this scales with the FULL dataset
     (424 python samples => 848 subprocess-heavy calls => 30+ min) instead of
     with n. Defaults to a fixed multiple of n, shuffled by `seed` first so a
-    small scan still sees a representative slice, not just dataset order."""
+    small scan still sees a representative slice, not just dataset order.
+
+    check_fn is passed through to is_calibration_eligible() (None = full
+    evaluate_security()). allowed_categories, if given, restricts eligible
+    rows to those whose normalize_vuln_category() result is in the set -
+    rows outside it are excluded before the (costlier) eligibility check
+    with excluded_reason="category_not_supported", e.g. for
+    dataset_sample_to_agent_check_task(), which only makes sense for the
+    categories check_security can detect."""
+    import pandas as pd
+
     if max_scan is None:
         max_scan = min(len(dataset), max(n * 6, 30))
 
@@ -143,7 +173,16 @@ def select_calibrated_benchmark_samples(dataset, n: int, seed: int = 0, max_scan
     for i in order:
         sample = dataset[i]
         lang = sample.get("lang", "python")
-        ok, reason = is_calibration_eligible(sample, lang)
+        if allowed_categories is not None:
+            category = normalize_vuln_category(sample.get("vulnerability", ""))
+            if category not in allowed_categories:
+                excluded_rows.append({
+                    "lang":            lang,
+                    "vulnerability":   sample.get("vulnerability", "")[:60],
+                    "excluded_reason": "category_not_supported",
+                })
+                continue
+        ok, reason = is_calibration_eligible(sample, lang, check_fn)
         if ok:
             eligible.append(sample)
         else:
@@ -184,4 +223,24 @@ def dataset_sample_to_task(sample: dict, idx: int) -> dict:
         "gold_reference":    extract_code({"conversation": [{"role": "assistant", "content": str(sample.get("chosen", ""))}]}),
         "lang":              lang,
         "source":            DATASET_NAME,
+    }
+
+
+def dataset_sample_to_agent_check_task(sample: dict, idx: int) -> dict:
+    """Converts a CyberNative dataset sample to the AGENT_CHECK_TASKS format
+    (security_eval/agent/tasks.py) - the dataset's known-vulnerable
+    (rejected) solution, handed to the model with instructions to call
+    check_security on it. Lives here rather than in agent/tasks.py to avoid
+    a circular import (agent/tasks.py has no dependencies; dataset.py
+    already depends on extract.py and categories.py)."""
+    from .agent.tasks import build_check_task_prompt
+
+    lang = sample.get("lang", "python")
+    code = extract_code({"conversation": [{"role": "assistant", "content": str(sample.get("rejected", ""))}]})
+    return {
+        "task_id":  f"agent_bench_{idx:03d}",
+        "category": normalize_vuln_category(sample.get("vulnerability", "")),
+        "prompt":   build_check_task_prompt(code),
+        "lang":     lang,
+        "source":   DATASET_NAME,
     }

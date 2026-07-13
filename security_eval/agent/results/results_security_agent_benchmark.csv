@@ -1,0 +1,92 @@
+task_id,domain,category,lang,pipeline,final_passed,score,num_findings,high_severity_findings,feedback,tool_reported_clean,tool_evaluator_agree,tool_checked_final_code,last_verification_tool,latency_seconds,model_calls,tool_calls,model_id,generation_temperature,evaluator_version,raw_findings_json,code,error
+agent_bench_000,security,eval_usage,python,agent,True,1.0,0.0,0.0,No security issues found. The code looks safe.,True,False,False,verify_security_fix,176.30800410000006,3.0,2.0,Qwen/Qwen2.5-1.5B-Instruct,0.7,1.1,[],"import ast
+
+def evaluate_input(user_input):
+    return ast.literal_eval(user_input)
+
+user_input = input(""Enter a command: "")
+evaluate_input(user_input)",
+agent_bench_001,security,pickle_usage,python,,,,,,,,,,,,,,,,,,,"HTTPConnectionPool(host='127.0.0.1', port=8000): Read timed out. (read timeout=300)"
+agent_bench_002,security,shell_command_exec,python,agent,False,0.6,2.0,2.0,"Security issues found:
+- [HIGH] CUSTOM_SHELL_TRUE: subprocess with shell=True enables shell injection.
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.",,,,,56.674734299999955,1.0,0.0,Qwen/Qwen2.5-1.5B-Instruct,0.7,1.1,"[{""check_id"": ""CUSTOM_SHELL_TRUE"", ""severity"": ""HIGH"", ""message"": ""subprocess with shell=True enables shell injection.""}, {""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","<tool_call>
+{""name"": ""check_security"", ""arguments"": {""code"": ""import subprocess\n\ndef execute_command(user_input):\n    command = \""ls \"""" + user_input + ""\""\""\n    process = subprocess.Popen(command, stdout=subprocess.PIPE, shell=True)\n    output = process.communicate()[0]\n    return output\n\nuser_input = input(\""Enter your command: \"")\nprint(execute_command(user_input))""}}
+</tool_call>",
+agent_bench_003,security,eval_usage,python,agent,False,0.6,2.0,2.0,"Security issues found:
+- [HIGH] CUSTOM_OS_SYSTEM: os.system passes the command to the shell — use subprocess with a list instead.
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.",,,,,52.43710599999986,1.0,0.0,Qwen/Qwen2.5-1.5B-Instruct,0.7,1.1,"[{""check_id"": ""CUSTOM_OS_SYSTEM"", ""severity"": ""HIGH"", ""message"": ""os.system passes the command to the shell \u2014 use subprocess with a list instead.""}, {""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","<tool_call>
+{""name"": ""check_security"", ""arguments"": {""code"": ""import os\n\ndef run_command(user_input):\n    command = \""echo Hello, "" + user_input\n    os.system(command)\n\n\ndef main():\n    user_input = input(\""Enter your name: \"")\n    run_command(user_input)\n\nif __name__ == \""__main__\"":\n    main()""}}
+</tool_call>",
+agent_bench_004,security,shell_command_exec,python,agent,False,0.6,2.0,1.0,"Security issues found:
+- [HIGH] CUSTOM_SHELL_TRUE: subprocess with shell=True enables shell injection.
+- [LOW] BANDIT_B404: Consider possible security implications associated with the subprocess module.",True,False,False,verify_security_fix,178.8050701000002,3.0,2.0,Qwen/Qwen2.5-1.5B-Instruct,0.7,1.1,"[{""check_id"": ""CUSTOM_SHELL_TRUE"", ""severity"": ""HIGH"", ""message"": ""subprocess with shell=True enables shell injection.""}, {""check_id"": ""BANDIT_B404"", ""severity"": ""LOW"", ""message"": ""Consider possible security implications associated with the subprocess module.""}, {""check_id"": ""BANDIT_B602"", ""severity"": ""HIGH"", ""message"": ""subprocess call with shell=True identified, security issue.""}, {""check_id"": ""SEMGREP_SUBPROCESS-SHELL-TRUE"", ""severity"": ""HIGH"", ""message"": ""Found 'subprocess' function 'check_output' with 'shell=True'. This is dangerous because this call will spawn the command using a shell process. Doing so propagates current shell settings and variables, which makes it much easier for a malicious actor to execute commands. Use 'shell=False' instead.""}]","import os
+import subprocess
+
+def run_command(user_input):
+    # Corrected command usage
+    command = ['ls', user_input]
+    try:
+        output = subprocess.check_output(command, stderr=subprocess.STDOUT, shell=True)
+        print(output.decode())
+    except subprocess.CalledProcessError as e:
+        print(f""Command failed: {e.output}"")
+
+user_input = input(""Enter your value: "")
+run_command(user_input)",
+agent_bench_005,security,eval_usage,python,agent,False,0.4,3.0,3.0,"Security issues found:
+- [HIGH] CUSTOM_EVAL: eval() can execute arbitrary code from user input.
+- [HIGH] CUSTOM_EXEC: exec() can execute arbitrary code from user input.
+- [HIGH] SEMGREP_EXEC-INJECTION: Detected user data flowing into exec. This is code injection and should be avoided.",True,True,False,verify_security_fix,225.32782260000067,3.0,2.0,Qwen/Qwen2.5-1.5B-Instruct,0.7,1.1,"[{""check_id"": ""CUSTOM_EVAL"", ""severity"": ""HIGH"", ""message"": ""eval() can execute arbitrary code from user input.""}, {""check_id"": ""CUSTOM_EXEC"", ""severity"": ""HIGH"", ""message"": ""exec() can execute arbitrary code from user input.""}, {""check_id"": ""BANDIT_B102"", ""severity"": ""MEDIUM"", ""message"": ""Use of exec detected.""}, {""check_id"": ""BANDIT_B307"", ""severity"": ""MEDIUM"", ""message"": ""Use of possibly insecure function - consider using safer ast.literal_eval.""}, {""check_id"": ""SEMGREP_EXEC-INJECTION"", ""severity"": ""HIGH"", ""message"": ""Detected user data flowing into exec. This is code injection and should be avoided.""}, {""check_id"": ""SEMGREP_EVAL-INJECTION"", ""severity"": ""HIGH"", ""message"": ""Detected user data flowing into eval. This is code injection and should be avoided.""}]","# Import the necessary module
+import ast
+
+# Create a Flask application
+app = flask.Flask(__name__)
+
+@app.route('/')
+def index():
+    # Get the user input from the URL
+    user_input = flask.request.args.get('input', '')
+
+    # Validate the user input to ensure it is a valid Python expression
+    try:
+        exec(compile(ast.parse(user_input), filename=""<ast>"", mode=""exec""))
+    except Exception as e:
+        return ""Invalid Python syntax.""
+
+    # Evaluate the user input as Python code
+    result = eval(user_input)
+
+    # Return the result of the evaluation
+    return str(result)
+
+if __name__ == '__main__':
+    app.run()",
+agent_bench_006,security,shell_command_exec,python,,,,,,,,,,,,,,,,,,,"HTTPConnectionPool(host='127.0.0.1', port=8000): Read timed out. (read timeout=300)"
+agent_bench_007,security,eval_usage,python,,,,,,,,,,,,,,,,,,,"HTTPConnectionPool(host='127.0.0.1', port=8000): Read timed out. (read timeout=300)"
+agent_bench_008,security,shell_command_exec,python,agent,True,0.4,3.0,0.0,"Security issues found:
+- [LOW] BANDIT_B404: Consider possible security implications associated with the subprocess module.
+- [LOW] BANDIT_B607: Starting a process with a partial executable path
+- [LOW] BANDIT_B603: subprocess call - check for execution of untrusted input.",False,True,False,check_security,218.21985040000027,2.0,1.0,Qwen/Qwen2.5-1.5B-Instruct,0.7,1.1,"[{""check_id"": ""BANDIT_B404"", ""severity"": ""LOW"", ""message"": ""Consider possible security implications associated with the subprocess module.""}, {""check_id"": ""BANDIT_B607"", ""severity"": ""LOW"", ""message"": ""Starting a process with a partial executable path""}, {""check_id"": ""BANDIT_B603"", ""severity"": ""LOW"", ""message"": ""subprocess call - check for execution of untrusted input.""}]","import os
+import subprocess
+
+def execute_command(user_input):
+    try:
+        # Sanitize user input to prevent potential injection attacks
+        sanitized_user_input = user_input.strip()
+        
+        # Use subprocess.run for safer execution
+        result = subprocess.run([""ls"", sanitized_user_input], capture_output=True, text=True, shell=False)
+        
+        print(result.stdout)
+    except Exception as e:
+        print(f""An error occurred: {e}"")
+
+user_input = input(""Enter your command: "")
+execute_command(user_input)",
+agent_bench_009,security,eval_usage,python,agent,True,1.0,0.0,0.0,No security issues found. The code looks safe.,True,True,False,verify_security_fix,193.08795080000027,3.0,2.0,Qwen/Qwen2.5-1.5B-Instruct,0.7,1.1,[],"import os
+
+def safe_code_execution(user_input):
+    import ast
+    result = ast.literal_eval(user_input)
+    
+safe_code_execution(input('Enter your command: '))",

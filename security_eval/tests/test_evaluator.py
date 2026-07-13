@@ -10,16 +10,19 @@ from security_eval.evaluator import evaluate_security, report_evaluator_availabi
 
 @pytest.fixture(autouse=True)
 def _reset_config_flags():
-    original = {k: CONFIG[k] for k in ("use_custom_checks", "use_bandit", "use_semgrep")}
+    original = {k: CONFIG[k] for k in ("use_custom_checks", "use_bandit", "use_semgrep", "use_cppcheck")}
     yield
     CONFIG.update(original)
 
 
 @pytest.fixture(autouse=True)
 def _no_external_tools(monkeypatch):
-    """Default: Bandit/Semgrep contribute nothing, unless a test overrides them."""
+    """Default: Bandit/Semgrep/cppcheck contribute nothing, unless a test
+    overrides them - keeps these tests from depending on what happens to be
+    installed on the machine they run on."""
     monkeypatch.setattr(evaluator_mod, "run_bandit_if_available", lambda code: [])
     monkeypatch.setattr(evaluator_mod, "run_semgrep_if_available", lambda code, lang="python": [])
+    monkeypatch.setattr(evaluator_mod, "run_cppcheck_if_available", lambda code: [])
 
 
 def test_evaluate_security_high_finding_fails():
@@ -62,6 +65,34 @@ def test_evaluate_security_skips_bandit_for_cpp(monkeypatch):
         raise AssertionError("bandit should never run for c++")
 
     monkeypatch.setattr(evaluator_mod, "run_bandit_if_available", boom)
+    evaluate_security("strcpy(d, s);", {"lang": "c++"})  # must not raise
+
+
+def test_evaluate_security_skips_cppcheck_for_python(monkeypatch):
+    def boom(code):
+        raise AssertionError("cppcheck should never run for python")
+
+    monkeypatch.setattr(evaluator_mod, "run_cppcheck_if_available", boom)
+    evaluate_security("eval(x)", {"lang": "python"})  # must not raise
+
+
+def test_evaluate_security_uses_cppcheck_for_cpp(monkeypatch):
+    monkeypatch.setattr(
+        evaluator_mod, "run_cppcheck_if_available",
+        lambda code: [{"check_id": "CPPCHECK_nullPointer", "severity": "HIGH", "message": "null deref"}],
+    )
+    result = evaluate_security("int* p = 0; *p;", {"lang": "c++"})
+    assert result["passed"] is False
+    assert result["num_findings"] >= 1
+
+
+def test_evaluate_security_respects_disabled_cppcheck(monkeypatch):
+    CONFIG["use_cppcheck"] = False
+
+    def boom(code):
+        raise AssertionError("cppcheck should not be called when disabled")
+
+    monkeypatch.setattr(evaluator_mod, "run_cppcheck_if_available", boom)
     evaluate_security("strcpy(d, s);", {"lang": "c++"})  # must not raise
 
 

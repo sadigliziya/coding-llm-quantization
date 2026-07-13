@@ -52,6 +52,8 @@ BANDIT_SEMGREP_HINTS = {
 # already states the correct fix in words. Small models follow a concrete
 # before/after example far more reliably than an abstract instruction - so
 # each of these stubborn categories gets one short worked example.
+# shell/os.system are included too, so the agent tools (check_security)
+# have the same example available that this repair loop already does.
 REMEDIATION_EXAMPLES = {
     "CUSTOM_EVAL": (
         "Before (unsafe):\n"
@@ -59,6 +61,18 @@ REMEDIATION_EXAMPLES = {
         "After (safe):\n"
         "    import ast\n"
         "    result = ast.literal_eval(user_input)"
+    ),
+    "CUSTOM_OS_SYSTEM": (
+        "Before (unsafe):\n"
+        "    os.system(\"ls \" + user_input)\n"
+        "After (safe):\n"
+        "    subprocess.run([\"ls\", user_input], shell=False)"
+    ),
+    "CUSTOM_SHELL_TRUE": (
+        "Before (unsafe):\n"
+        "    subprocess.run(\"ls \" + user_input, shell=True)\n"
+        "After (safe):\n"
+        "    subprocess.run([\"ls\", user_input], shell=False)"
     ),
     "CUSTOM_PICKLE_LOAD": (
         "Before (unsafe):\n"
