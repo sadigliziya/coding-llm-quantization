@@ -65,6 +65,31 @@ correct code); **buggy** mode registers `wrong_answer` / `runtime_error`; **empt
 mode registers `no_code`. Proof that both correctness and each failure mode are
 detected, with zero live model.
 
+## Plots
+
+`plot_results.py` reads the per-problem `results_*.jsonl` files the demos already
+write (it never touches the evaluator or the result schema) and renders two PNGs:
+
+- `error_type_breakdown.png` — % of samples in each `error_type`, stacked to 100%
+  per `config_id` (how a config fails, not just how often).
+- `pass_at_1_by_dataset.png` — `pass@1 = mean(passed)` per dataset, grouped by
+  `config_id` (accuracy per benchmark, incl. the HumanEval → HumanEval+ effect).
+
+It takes one or more result files (rows are grouped by their existing `config_id`)
+and, optionally, `--outdir`. Only dependency is **matplotlib** (already required);
+aggregation uses the standard library.
+
+```bash
+# after run_demo.py — three mock configs side by side
+python plot_results.py results_oracle.jsonl results_buggy.jsonl results_empty.jsonl
+
+# after run_demo_live.py — a single live config
+python plot_results.py results_live.jsonl
+
+# choose an output directory (default: current directory)
+python plot_results.py results_*.jsonl --outdir plots
+```
+
 ## Error taxonomy (the interesting output)
 
 Every sample is logged as one of:
