@@ -8,7 +8,7 @@ import json
 
 from ..client import SERVER_MODEL_IDS, build_request, call_generator
 from ..config import CONFIG, EVALUATOR_VERSION
-from ..evaluator import evaluate_security
+from ..evaluator import verify_security
 from ..extract import extract_code, trim_repetition
 from ..runner_utils import run_task_guarded
 
@@ -67,9 +67,9 @@ def run_tool_calling_experiment(tasks: list) -> "pd.DataFrame":
     /generate call per task, letting the MODEL itself decide whether and when
     to call check_security / verify_security_fix during generation.
 
-    Scores the final code with the same evaluate_security() the iterative loop
-    uses, so results here are directly comparable to run_security_experiment()'s
-    output. Column final_passed aligns with the iterative runner's schema."""
+    Scores the final code with verify_security() - the same function the
+    iterative loop uses for its own final_passed - so results here are
+    directly comparable to run_security_experiment()'s output."""
     import pandas as pd
     from tqdm.auto import tqdm
 
@@ -97,7 +97,7 @@ def _run_tool_calling_task(task: dict) -> dict:
     )
     response = call_generator(request, expected_tools=AGENT_TOOLS_EXPECTED)
     code     = trim_repetition(extract_code(response))
-    result   = evaluate_security(code, task)
+    result   = verify_security(code, task)
     perf     = response["performance"]
 
     last_tool_name = _last_security_tool_used(response["conversation"], ("check_security", "verify_security_fix"))
@@ -111,7 +111,12 @@ def _run_tool_calling_task(task: dict) -> dict:
             tool_reported_clean = tool_evaluator_agree = tool_checked_final_code = None
         else:
             tool_reported_clean = _tool_output_is_clean(last_tool_name, tool_output)
-            checked_result = evaluate_security(last_checked_code, task)
+            # Always compared against verify_security() - the same function
+            # that decides final_passed - regardless of which tool the
+            # model called. Comparing against whichever tool the model used
+            # would agree by construction (check_security IS detect_security()
+            # internally now), making this column meaningless.
+            checked_result = verify_security(last_checked_code, task)
             tool_evaluator_agree = (tool_reported_clean == checked_result["passed"])
             tool_checked_final_code = (last_checked_code.strip() == code.strip())
 

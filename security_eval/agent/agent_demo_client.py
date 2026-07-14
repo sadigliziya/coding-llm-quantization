@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 from security_eval.agent.runner import AGENT_TOOLS_EXPECTED  # noqa: E402
 from security_eval.agent.tasks import AGENT_CHECK_TASKS  # noqa: E402
 from security_eval.client import call_generator, wait_until_server_ready  # noqa: E402
-from security_eval.evaluator import evaluate_security  # noqa: E402
+from security_eval.evaluator import verify_security  # noqa: E402
 from security_eval.extract import extract_code  # noqa: E402
 
 # The shell=True task from run_tool_calling_experiment()'s own task set
@@ -91,18 +91,15 @@ def main() -> None:
         print(f"\nPerformance: {model_calls} model call(s), {tool_calls} tool call(s), "
               f"latency={perf['latency_seconds']:.2f}s")
 
-    # Compare what the model's own check_security tool saw with the full
-    # Security-axis evaluator (Custom Checks + Bandit + Semgrep). The tool is
-    # deliberately a narrower subset (see inference_server.agent_tools.
-    # check_security's docstring - Python-only, no Bandit/Semgrep/C++), so the
-    # full evaluator may still flag things the model's own tool call didn't
-    # see - shown here on purpose, not hidden.
+    # Compare what the model's own tool call saw with verify_security() -
+    # the same function that decides final_passed for every agent task,
+    # regardless of what the model itself called.
     final_code = extract_code(response)
     print("\n--- final extracted code ---")
     print(final_code)
 
-    full_result = evaluate_security(final_code, {"lang": "python"})
-    print("\n--- full Security-axis evaluation (Custom Checks + Bandit + Semgrep) ---")
+    full_result = verify_security(final_code, {"lang": "python"})
+    print("\n--- verify_security() evaluation (Semgrep + dlint) ---")
     print(f"passed={full_result['passed']}  findings={full_result['num_findings']}")
     print(f"  {full_result['feedback']}")
 

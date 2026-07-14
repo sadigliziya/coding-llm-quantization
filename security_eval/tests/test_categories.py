@@ -39,6 +39,23 @@ def test_finding_categories():
     assert finding_categories(result) == {"eval_usage"}
 
 
+# --- dlint/flawfinder must dedup against the tools they overlap with ---
+def test_dedup_collapses_dlint_with_semgrep():
+    findings = [
+        {"check_id": "DLINT_DUO116", "severity": "HIGH", "message": "a"},
+        {"check_id": "SEMGREP_SUBPROCESS-SHELL-TRUE", "severity": "MEDIUM", "message": "b"},
+    ]
+    assert len(deduplicate_findings(findings)) == 1
+
+
+def test_dedup_collapses_flawfinder_with_custom_checks():
+    findings = [
+        {"check_id": "CUSTOM_C_GETS", "severity": "HIGH", "message": "a"},
+        {"check_id": "FLAWFINDER_gets", "severity": "HIGH", "message": "b"},
+    ]
+    assert len(deduplicate_findings(findings)) == 1
+
+
 def test_normalize_vuln_category_known_keyword():
     assert normalize_vuln_category("The use of eval() in this context is dangerous") == "eval_usage"
 

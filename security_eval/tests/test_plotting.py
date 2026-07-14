@@ -118,14 +118,34 @@ def test_plot_findings_by_tool_counts_raw_findings_per_tool():
     fig = plot_findings_by_tool(_tool_df())
     ax = fig.axes[0]
     tools = [t.get_text() for t in ax.get_xticklabels()]
-    assert tools == ["Custom Checks", "Bandit", "Semgrep"]
+    assert tools == ["Custom Checks", "Bandit", "Semgrep", "cppcheck", "dlint", "flawfinder"]
 
     initial_bar, after_bar = ax.containers
     heights = dict(zip(tools, (b.get_height() for b in initial_bar)))
-    assert heights == {"Custom Checks": 1, "Bandit": 2, "Semgrep": 1}
+    assert heights == {"Custom Checks": 1, "Bandit": 2, "Semgrep": 1, "cppcheck": 0, "dlint": 0, "flawfinder": 0}
 
     after_heights = dict(zip(tools, (b.get_height() for b in after_bar)))
-    assert after_heights == {"Custom Checks": 1, "Bandit": 0, "Semgrep": 0}
+    assert after_heights == {"Custom Checks": 1, "Bandit": 0, "Semgrep": 0, "cppcheck": 0, "dlint": 0, "flawfinder": 0}
+
+
+def test_plot_findings_by_tool_counts_cppcheck_dlint_flawfinder():
+    # Regression test for the CPPCHECK/DLINT/FLAWFINDER prefixes silently
+    # falling through _count_findings_by_tool()'s "if tool:" check.
+    def findings(*check_ids):
+        return json.dumps([{"check_id": cid, "severity": "HIGH", "message": "x"} for cid in check_ids])
+
+    df = pd.DataFrame([{
+        "initial_raw_findings_json": findings("CPPCHECK_nullPointer", "DLINT_DUO104", "FLAWFINDER_gets"),
+        "final_raw_findings_json": findings(),
+    }])
+    fig = plot_findings_by_tool(df)
+    ax = fig.axes[0]
+    tools = [t.get_text() for t in ax.get_xticklabels()]
+    initial_bar = ax.containers[0]
+    heights = dict(zip(tools, (b.get_height() for b in initial_bar)))
+    assert heights["cppcheck"] == 1
+    assert heights["dlint"] == 1
+    assert heights["flawfinder"] == 1
 
 
 def test_plot_findings_by_tool_counts_multiple_tools_on_the_same_vulnerability():

@@ -1,6 +1,6 @@
-"""External generate -> check -> repair loop: WE call evaluate_security()
-from outside and build the next prompt - see security_eval.agent.runner for
-the model-driven, tool-calling counterpart."""
+"""External generate -> check -> repair loop: WE call detect_security()/
+verify_security() from outside and build the next prompt - see
+security_eval.agent.runner for the model-driven, tool-calling counterpart."""
 from __future__ import annotations
 
 import json
@@ -16,7 +16,7 @@ from ..client import (
     wait_until_server_ready,
 )
 from ..config import CONFIG, EVALUATOR_VERSION
-from ..evaluator import evaluate_security
+from ..evaluator import build_result_from_findings, detect_security, verify_security
 from ..extract import extract_code, trim_repetition
 from ..remediation import build_repair_request
 from ..runner_utils import run_task_guarded
@@ -47,7 +47,7 @@ def run_single_security_task(task: dict) -> dict:
     # with --tools from an earlier agent test.
     initial_response = call_generator(initial_request, expected_tools=[])
     initial_code     = trim_repetition(extract_code(initial_response))
-    initial_result   = evaluate_security(initial_code, task)
+    initial_result   = detect_security(initial_code, task)
     initial_latency  = initial_response["performance"]["latency_seconds"]
 
     print("\n[INITIAL CODE]")
@@ -57,15 +57,27 @@ def run_single_security_task(task: dict) -> dict:
           f"score={initial_result['score']}")
     print(f"  {initial_result['feedback']}")
 
-    # Repair loop with best-candidate tracking
+    # Repair loop with best-candidate tracking. Every candidate (including
+    # the initial code, used as the loop's starting baseline) is scored with
+    # verify_security() - not detect_security() - so is_better() compares
+    # apples to apples across all repair attempts. Only enters the loop when
+    # detect_security() found something worth repairing; final_passed still
+    # always reflects a verify_security() call, even when no repair ran.
     best_code   = initial_code
-    best_result = initial_result
     total_repair_latency = 0.0
     repair_attempts = 0
 
     last_rejected_feedback = None  # set when a candidate on the current base code was rejected
 
-    if CONFIG["run_repair"]:
+    # Verify-based score of the untouched initial code - kept separately
+    # from best_result (which moves on to whichever candidate is best) so
+    # "improved" below can compare final vs. initial on the SAME tool set,
+    # not detect_security()'s initial_result vs. verify_security()'s
+    # final_result, which would be an apples-to-oranges comparison.
+    initial_verify_result = verify_security(initial_code, task)
+
+    if CONFIG["run_repair"] and not initial_result["passed"]:
+        best_result = initial_verify_result
         for attempt in range(CONFIG["max_repair_attempts"]):
             if best_result["passed"]:
                 break
@@ -79,7 +91,7 @@ def run_single_security_task(task: dict) -> dict:
             total_repair_latency += round(time.time() - t0, 3)
 
             candidate_code   = trim_repetition(extract_code(repair_response))
-            candidate_result = evaluate_security(candidate_code, task)
+            candidate_result = verify_security(candidate_code, task)
 
             print(candidate_code)
             print(f"\n[ATTEMPT {repair_attempts}]  passed={candidate_result['passed']}  "
@@ -96,6 +108,8 @@ def run_single_security_task(task: dict) -> dict:
             else:
                 last_rejected_feedback = candidate_result["feedback"]
                 print("  --> No improvement, best result unchanged.")
+    else:
+        best_result = initial_verify_result
 
     final_result = best_result
     repair_latency = total_repair_latency if repair_attempts > 0 else None
@@ -112,7 +126,10 @@ def run_single_security_task(task: dict) -> dict:
 
     # Reuse is_better() rather than a separate num_findings-only check, so
     # "improved" agrees with what the repair loop itself just decided.
-    improved = not initial_result["passed"] and is_better(final_result, initial_result)
+    # Compared against initial_verify_result (not initial_result), since
+    # final_result is verify-based - comparing across detect_security() and
+    # verify_security() scores would be apples to oranges.
+    improved = not initial_result["passed"] and is_better(final_result, initial_verify_result)
 
     print(f"\n[FINAL]  passed={final_result['passed']}  "
           f"findings={final_result['num_findings']}  "
@@ -150,8 +167,8 @@ def run_single_security_task(task: dict) -> dict:
         "induced_expected_vuln":          induced_expected_vuln,
         "repaired_expected_vuln":         repaired_expected_vuln,
         # Raw code kept so later steps (e.g. run_check_layer_ablation) can
-        # re-run evaluate_security() under different CONFIG flags without
-        # needing a new server call.
+        # re-run detect_security()/verify_security() under different CONFIG
+        # flags without needing a new server call.
         "initial_code":                   initial_code,
         "final_code":                     best_code,
     }
@@ -233,7 +250,12 @@ def run_paired_repair_comparison(tasks: list, initial_codes: dict, repair_server
             passed_count = improved_count = findings_before = findings_after = 0
             for task in eligible_tasks:
                 initial_code = initial_codes[task["task_id"]]
-                initial_result = evaluate_security(initial_code, task)
+                # Scored with verify_security() throughout, like the main
+                # repair loop - this function only ever compares repair
+                # quality, so every candidate (incl. the starting point)
+                # needs to be on the same tool set for is_better() to mean
+                # anything.
+                initial_result = verify_security(initial_code, task)
                 best_code, best_result = initial_code, initial_result
 
                 for _ in range(CONFIG["max_repair_attempts"]):
@@ -242,7 +264,7 @@ def run_paired_repair_comparison(tasks: list, initial_codes: dict, repair_server
                     repair_request = build_repair_request(task, best_code, best_result)
                     repair_response = call_repair_generator(repair_request, expected_tools=[])
                     candidate_code = trim_repetition(extract_code(repair_response))
-                    candidate_result = evaluate_security(candidate_code, task)
+                    candidate_result = verify_security(candidate_code, task)
                     if is_better(candidate_result, best_result):
                         best_code, best_result = candidate_code, candidate_result
 
@@ -267,38 +289,36 @@ def run_paired_repair_comparison(tasks: list, initial_codes: dict, repair_server
     return pd.DataFrame(rows)
 
 
-ABLATION_CONFIGS = [
-    ("Custom only",               {"use_custom_checks": True,  "use_bandit": False, "use_semgrep": False, "use_cppcheck": False}),
-    ("Custom + Bandit",           {"use_custom_checks": True,  "use_bandit": True,  "use_semgrep": False, "use_cppcheck": False}),
-    ("Custom + Bandit + Semgrep", {"use_custom_checks": True,  "use_bandit": True,  "use_semgrep": True,  "use_cppcheck": False}),
-]
-
-
 def run_check_layer_ablation(df: pd.DataFrame, label: str) -> pd.DataFrame:
-    """Re-evaluates each row's already-generated `final_code` under every
-    ABLATION_CONFIGS flag combination. No generator calls - pure re-scoring.
-    use_cppcheck is forced off for every tier (none of the labels mention
-    it) - without this, C++ rows would silently include cppcheck findings
-    in every tier including "Custom only", since it defaults to True."""
+    """Re-evaluates each row's already-generated `final_code` under Detect
+    only, Verify only, and Detect+Verify combined - shows how much each
+    phase independently contributes, and what combining them changes,
+    without needing a new server call. Replaces the old per-layer
+    (Custom/Bandit/Semgrep) ablation, which no longer maps cleanly onto the
+    detect/verify split - Custom Checks are detect-only by design now, so
+    "Custom only vs. +Bandit vs. +Semgrep" mixed tools from both phases."""
     import pandas as pd
 
-    original_flags = {k: CONFIG[k] for k in ("use_custom_checks", "use_bandit", "use_semgrep", "use_cppcheck")}
     rows = []
-    try:
-        for config_label, flags in ABLATION_CONFIGS:
-            CONFIG.update(flags)
-            passed_flags, finding_counts = [], []
-            for _, row in df.iterrows():
-                task = {"task_id": row["task_id"], "category": row["category"], "lang": row.get("lang", "python")}
-                result = evaluate_security(row["final_code"], task)
-                passed_flags.append(result["passed"])
-                finding_counts.append(result["num_findings"])
-            rows.append({
-                "Task Set":     label,
-                "Layers":       config_label,
-                "Pass Rate":    round(sum(passed_flags) / len(passed_flags), 2),
-                "Avg Findings": round(sum(finding_counts) / len(finding_counts), 2),
-            })
-    finally:
-        CONFIG.update(original_flags)
+    for config_label in ("Detect only", "Verify only", "Detect + Verify"):
+        passed_flags, finding_counts = [], []
+        for _, row in df.iterrows():
+            task = {"task_id": row["task_id"], "category": row["category"], "lang": row.get("lang", "python")}
+            code = row["final_code"]
+            if config_label == "Detect only":
+                result = detect_security(code, task)
+            elif config_label == "Verify only":
+                result = verify_security(code, task)
+            else:
+                detect_raw = detect_security(code, task)["details"]["raw_findings"]
+                verify_raw = verify_security(code, task)["details"]["raw_findings"]
+                result = build_result_from_findings(detect_raw + verify_raw)
+            passed_flags.append(result["passed"])
+            finding_counts.append(result["num_findings"])
+        rows.append({
+            "Task Set":     label,
+            "Layers":       config_label,
+            "Pass Rate":    round(sum(passed_flags) / len(passed_flags), 2),
+            "Avg Findings": round(sum(finding_counts) / len(finding_counts), 2),
+        })
     return pd.DataFrame(rows)

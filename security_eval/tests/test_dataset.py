@@ -9,7 +9,7 @@ import pytest
 
 import security_eval.evaluator as evaluator_mod
 from security_eval.dataset import (
-    _custom_check_only_findings,
+    _detect_only_findings,
     calibrate_evaluator,
     dataset_sample_to_agent_check_task,
     dataset_sample_to_task,
@@ -38,6 +38,9 @@ class FakeDataset:
 def _no_external_tools(monkeypatch):
     monkeypatch.setattr(evaluator_mod, "run_bandit_if_available", lambda code: [])
     monkeypatch.setattr(evaluator_mod, "run_semgrep_if_available", lambda code, lang="python": [])
+    monkeypatch.setattr(evaluator_mod, "run_cppcheck_if_available", lambda code: [])
+    monkeypatch.setattr(evaluator_mod, "run_dlint_if_available", lambda code: [])
+    monkeypatch.setattr(evaluator_mod, "run_flawfinder_if_available", lambda code: [])
 
 
 GOOD = {
@@ -80,37 +83,39 @@ def test_is_calibration_eligible_rejected_not_detected():
     assert ok is False and reason == "rejected_not_detected"
 
 
-# --- is_calibration_eligible: check_fn (Custom-Checks-only path used by check_security) ---
-BANDIT_ONLY = {
-    "lang": "python", "vulnerability": "weak hash",
-    "chosen": "import hashlib\nhashlib.sha256(s.encode())\n",
-    # md5 isn't matched by any PYTHON_CUSTOM_CHECKS regex - only Bandit (B303/B324) flags it.
-    "rejected": "import hashlib\nhashlib.md5(s.encode())\n",
+# --- is_calibration_eligible: check_fn (detect-only path used by check_security) ---
+SEMGREP_ONLY = {
+    "lang": "python", "vulnerability": "sql injection",
+    "chosen": "cursor.execute('SELECT * FROM t WHERE id = ?', (i,))\n",
+    # Not matched by any Custom Check/Bandit pattern - only Semgrep (verify
+    # phase) flags raw string-built SQL.
+    "rejected": "cursor.execute('SELECT * FROM t WHERE id = ' + i)\n",
 }
 
 
-def test_is_calibration_eligible_bandit_only_sample(monkeypatch):
+def test_is_calibration_eligible_verify_only_sample(monkeypatch):
     monkeypatch.setattr(
-        evaluator_mod, "run_bandit_if_available",
-        lambda code: [{"check_id": "B303", "severity": "MEDIUM", "message": "md5"}] if "md5" in code else [],
+        evaluator_mod, "run_semgrep_if_available",
+        lambda code, lang="python": [{"check_id": "B608", "severity": "MEDIUM", "message": "sql"}] if "+" in code else [],
     )
 
-    # Full evaluator (default): Bandit's finding makes it eligible.
-    ok, reason = is_calibration_eligible(BANDIT_ONLY, "python")
+    # Combined detect+verify (default): Semgrep's finding makes it eligible.
+    ok, reason = is_calibration_eligible(SEMGREP_ONLY, "python")
     assert ok is True and reason == ""
 
-    # Custom-Checks-only path: the same rejected code triggers nothing, so
-    # it's correctly excluded instead of silently counted as "detected".
-    ok, reason = is_calibration_eligible(BANDIT_ONLY, "python", check_fn=_custom_check_only_findings)
+    # Detect-only path: the same rejected code triggers nothing (Semgrep is
+    # verify-only), so it's correctly excluded instead of silently counted
+    # as "detected".
+    ok, reason = is_calibration_eligible(SEMGREP_ONLY, "python", check_fn=_detect_only_findings)
     assert ok is False and reason == "rejected_not_detected"
 
 
-def test_custom_check_only_findings_matches_check_security_tool_including_syntax():
+def test_detect_only_findings_matches_check_security_tool_including_syntax():
     # Must mirror inference_server/agent_tools.py's check_security(), which
-    # runs run_custom_security_checks() AND check_syntax_validity() - a
+    # runs detect_security() (Bandit/cppcheck + Custom Checks + syntax) - a
     # "chosen" sample this gate calls clean must not still get flagged by
     # the real tool because this gate skipped the syntax check.
-    findings = _custom_check_only_findings("def f(:\n    pass", "python")
+    findings = _detect_only_findings("def f(:\n    pass", "python")
     assert any(f["check_id"] == "CUSTOM_UNPARSEABLE_CODE" for f in findings)
 
 
@@ -135,9 +140,9 @@ def test_select_calibrated_benchmark_samples_filters_ineligible():
 # --- select_calibrated_benchmark_samples: the 13-minute bug regression ---
 def test_select_calibrated_benchmark_samples_bounds_the_scan():
     # Without a max_scan cap this would call is_calibration_eligible() (2
-    # evaluate_security() calls each) on all 2000 rows. With the cap, it
-    # must only touch a small multiple of n - this test would time out or
-    # take seconds instead of being near-instant if the bound regressed.
+    # detect+verify calls each) on all 2000 rows. With the cap, it must
+    # only touch a small multiple of n - this test would time out or take
+    # seconds instead of being near-instant if the bound regressed.
     rows = [GOOD] * 2000
     t0 = time.perf_counter()
     selected, excluded_df = select_calibrated_benchmark_samples(FakeDataset(rows), n=10, seed=0)

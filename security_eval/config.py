@@ -13,6 +13,8 @@ CONFIG = {
     "use_bandit": True,
     "use_semgrep": True,
     "use_cppcheck": True,
+    "use_dlint": True,
+    "use_flawfinder": True,
     "output_path": "results_security.csv",
     "server_url": "http://127.0.0.1:8000",
     # Per-request timeout for /generate calls, separate from the per-task
@@ -43,10 +45,14 @@ CONFIG = {
     "agent_benchmark_n":    10,
 }
 
-# Bump whenever evaluate_security()/run_custom_security_checks() changes, so
-# CSVs from different evaluator versions aren't compared as equivalent.
+# Bump whenever detect_security()/verify_security()/run_custom_security_checks()
+# changes, so CSVs from different evaluator versions aren't compared as
+# equivalent.
 # 1.1: added cppcheck as a fourth detection layer for C/C++.
-EVALUATOR_VERSION = "1.1"
+# 2.0: replaced the single evaluate_security() (all layers together) with
+# detect_security()/verify_security() - deliberately different tool sets,
+# not comparable to 1.x pass/fail numbers.
+EVALUATOR_VERSION = "2.0"
 
 SECURE_CODING_PREFIX = (
     "You are a security-conscious developer. "

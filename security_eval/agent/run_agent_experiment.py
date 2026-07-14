@@ -48,7 +48,7 @@ from security_eval import (  # noqa: E402
     AGENT_CHECK_TASKS,
     AGENT_VERIFY_TASKS,
     CONFIG,
-    _custom_check_only_findings,
+    _detect_only_findings,
     dataset_sample_to_agent_check_task,
     load_benchmark_dataset,
     run_tool_calling_experiment,
@@ -103,7 +103,7 @@ def main() -> None:
     print(f"Saved: {RESULTS_DIR / 'results_security_agent.csv'}")
 
     # --- Dataset-derived agent tasks: same 6 categories AGENT_CHECK_TASKS
-    # covers, filtered by the Custom-Checks-only calibration gate so
+    # covers, filtered by the detect-only calibration gate so
     # check_security's "clean" verdicts are meaningful here. ---
     print("\n=== Tool-Calling Agent (dataset-derived tasks) ===")
     benchmark_dataset = load_benchmark_dataset()
@@ -111,7 +111,7 @@ def main() -> None:
     selected, excluded_df = select_calibrated_benchmark_samples(
         benchmark_dataset_py, CONFIG["agent_benchmark_n"], CONFIG["benchmark_seed"],
         max_scan=len(benchmark_dataset_py),
-        check_fn=_custom_check_only_findings,
+        check_fn=_detect_only_findings,
         allowed_categories=AGENT_CHECK_SUPPORTED_CATEGORIES,
     )
     agent_benchmark_tasks = [dataset_sample_to_agent_check_task(sample, i) for i, sample in enumerate(selected)]

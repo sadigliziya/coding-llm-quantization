@@ -13,13 +13,13 @@ def test_config_has_expected_keys():
     for key in (
         "max_new_tokens", "temperature", "run_repair", "max_repair_attempts",
         "use_secure_prompt", "use_custom_checks", "use_bandit", "use_semgrep",
-        "use_cppcheck",
+        "use_cppcheck", "use_dlint", "use_flawfinder",
         "server_url", "repair_server_url", "repair_temperature",
         "repair_max_new_tokens", "benchmark_n", "benchmark_seed",
         "use_gold_reference_repair", "request_timeout_seconds",
     ):
         assert key in CONFIG, key
-    assert EVALUATOR_VERSION == "1.1"
+    assert EVALUATOR_VERSION == "2.0"
     assert "security-conscious developer" in SECURE_CODING_PREFIX
 
 

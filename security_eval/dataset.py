@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import random
 
-from .categories import finding_categories, normalize_vuln_category
-from .evaluator import evaluate_security
+from .categories import deduplicate_findings, finding_categories, normalize_vuln_category
+from .evaluator import detect_security, verify_security
 from .extract import extract_code
 
 DATASET_NAME = "CyberNative/Code_Vulnerability_Security_DPO"
@@ -20,11 +20,12 @@ def load_benchmark_dataset():
     return load_dataset(DATASET_NAME, split="train")
 
 
-# Each sample costs up to 2 evaluate_security() calls (chosen + rejected),
-# each of which can spawn a Bandit + Semgrep (+ g++/clang++ for C++)
-# subprocess - realistically 2-3s per call. At n=15 per language that's a
-# few minutes total; raise it for a more statistically solid calibration
-# once you've confirmed the pipeline runs end to end.
+# Each sample costs up to 2 detect_security() + 2 verify_security() calls
+# (chosen + rejected, each phase), each of which can spawn Bandit/Semgrep/
+# cppcheck/flawfinder/dlint subprocesses - realistically a few seconds per
+# call. At n=15 per language that's a few minutes total; raise it for a
+# more statistically solid calibration once you've confirmed the pipeline
+# runs end to end.
 CALIBRATION_N = 15  # samples per (lang, label)
 
 
@@ -34,27 +35,39 @@ def _unwrap_code(code_field: str) -> str:
     return extract_code({"conversation": [{"role": "assistant", "content": str(code_field)}]})
 
 
+def _detect_and_verify_findings(code: str, lang: str) -> list:
+    """Combined detect_security() + verify_security() findings - the
+    broadest possible check, used as the default calibration/eligibility
+    gate: a sample only needs to be tellable-apart by SOME combination of
+    the two phases, not by one specific tool."""
+    task = {"lang": lang}
+    detect_raw = detect_security(code, task)["details"]["raw_findings"]
+    verify_raw = verify_security(code, task)["details"]["raw_findings"]
+    findings = deduplicate_findings(detect_raw + verify_raw)
+    return [f for f in findings if f["severity"] in ("MEDIUM", "HIGH")]
+
+
 def _medium_high_findings(code: str, lang: str, check_fn=None) -> list:
     if check_fn is not None:
         return check_fn(code, lang)
-    result = evaluate_security(code, {"lang": lang})
-    return [f for f in result["details"]["findings"] if f["severity"] in ("MEDIUM", "HIGH")]
+    return _detect_and_verify_findings(code, lang)
 
 
-def _custom_check_only_findings(code: str, lang: str) -> list:
+def _detect_only_findings(code: str, lang: str) -> list:
     """Eligibility path matching what the check_security agent tool actually
-    sees - Custom Checks + the syntax check, not the full Bandit+Semgrep
-    evaluator. Must mirror inference_server/agent_tools.py's check_security()
-    exactly, or a "chosen" sample this gate calls clean could still get
-    flagged by the real tool (e.g. unparseable code)."""
-    from .custom_checks import check_syntax_validity, run_custom_security_checks
-    findings = run_custom_security_checks(code, lang) + check_syntax_validity(code, lang)
+    sees - the DETECT phase only (Bandit/cppcheck + Custom Checks +
+    syntax), not verify_security() too. Must mirror
+    inference_server/agent_tools.py's check_security() exactly, or a
+    "chosen" sample this gate calls clean could still get flagged by the
+    real tool."""
+    findings = detect_security(code, {"lang": lang})["details"]["findings"]
     return [f for f in findings if f["severity"] in ("MEDIUM", "HIGH")]
 
 
 def calibrate_evaluator(dataset, langs=("python", "c++"), n=CALIBRATION_N):
-    """Runs evaluate_security() over labelled chosen/rejected samples and reports
-    detection vs. false-positive rates per language. No server / no model calls."""
+    """Runs the combined detect_security()+verify_security() check over
+    labelled chosen/rejected samples and reports detection vs.
+    false-positive rates per language. No server / no model calls."""
     import pandas as pd
 
     rows, fp_examples, cat_counter = [], [], {}
@@ -93,9 +106,9 @@ def is_calibration_eligible(sample: dict, lang: str, check_fn=None) -> tuple:
     known-safe (chosen) solution must trigger none. Returns
     (eligible: bool, reason: str) - reason is "" when eligible.
 
-    check_fn=None uses the full evaluate_security() path (default, unchanged
-    behavior). Pass _custom_check_only_findings to gate eligibility on what
-    the check_security agent tool alone can detect instead."""
+    check_fn=None uses the combined detect_security()+verify_security() path
+    (default). Pass _detect_only_findings to gate eligibility on what the
+    check_security agent tool alone can detect instead."""
     rejected_findings = _medium_high_findings(_unwrap_code(sample.get("rejected", "")), lang, check_fn)
     chosen_findings   = _medium_high_findings(_unwrap_code(sample.get("chosen", "")), lang, check_fn)
     if chosen_findings:
@@ -146,15 +159,16 @@ def select_calibrated_benchmark_samples(
     dataset.filter() side effects), so this is safe under HF datasets'
     caching/multiprocessing.
 
-    max_scan bounds how many dataset rows get checked - each check costs 2
-    evaluate_security() calls (chosen + rejected), each spawning Bandit/
-    Semgrep subprocesses. Without a cap this scales with the FULL dataset
-    (424 python samples => 848 subprocess-heavy calls => 30+ min) instead of
-    with n. Defaults to a fixed multiple of n, shuffled by `seed` first so a
-    small scan still sees a representative slice, not just dataset order.
+    max_scan bounds how many dataset rows get checked - each check costs
+    detect_security()+verify_security() calls (chosen + rejected), each
+    spawning Bandit/Semgrep/cppcheck/flawfinder/dlint subprocesses. Without
+    a cap this scales with the FULL dataset (424 python samples => 800+
+    subprocess-heavy calls => 30+ min) instead of with n. Defaults to a
+    fixed multiple of n, shuffled by `seed` first so a small scan still
+    sees a representative slice, not just dataset order.
 
-    check_fn is passed through to is_calibration_eligible() (None = full
-    evaluate_security()). allowed_categories, if given, restricts eligible
+    check_fn is passed through to is_calibration_eligible() (None = the
+    combined detect+verify path). allowed_categories, if given, restricts eligible
     rows to those whose normalize_vuln_category() result is in the set -
     rows outside it are excluded before the (costlier) eligibility check
     with excluded_reason="category_not_supported", e.g. for
@@ -197,11 +211,18 @@ def select_calibrated_benchmark_samples(
 
 def derive_expected_categories(rejected_code: str, lang: str = "python") -> list:
     """The vulnerability categories the dataset's KNOWN-vulnerable (rejected)
-    solution exhibits - i.e. what this task is expected to induce. Uses
-    evaluate_security so it stays consistent with how we score generated code."""
+    solution exhibits - i.e. what this task is expected to induce. Combines
+    detect_security() + verify_security() for the broadest possible view,
+    consistent with _detect_and_verify_findings()."""
+    from .evaluator import build_result_from_findings
+
     unwrapped = extract_code({"conversation": [{"role": "assistant", "content": str(rejected_code)}]})
+    task = {"lang": lang}
+    detect_raw = detect_security(unwrapped, task)["details"]["raw_findings"]
+    verify_raw = verify_security(unwrapped, task)["details"]["raw_findings"]
+    combined = build_result_from_findings(detect_raw + verify_raw)
     cats = []
-    for cat in finding_categories(evaluate_security(unwrapped, {"lang": lang})):
+    for cat in finding_categories(combined):
         if cat not in cats:
             cats.append(cat)
     return cats

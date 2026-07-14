@@ -34,8 +34,10 @@ from .custom_checks import (
     check_syntax_validity,
     run_custom_security_checks,
 )
+from .dlint_check import run_dlint_if_available
+from .flawfinder_check import run_flawfinder_if_available
 from .dataset import (
-    _custom_check_only_findings,
+    _detect_only_findings,
     calibrate_evaluator,
     dataset_sample_to_agent_check_task,
     dataset_sample_to_task,
@@ -44,7 +46,7 @@ from .dataset import (
     load_benchmark_dataset,
     select_calibrated_benchmark_samples,
 )
-from .evaluator import evaluate_security, report_evaluator_availability
+from .evaluator import build_result_from_findings, detect_security, report_evaluator_availability, verify_security
 from .iterative.runner import (
     is_better,
     run_check_layer_ablation,
@@ -75,13 +77,14 @@ __all__ = [
     "PYTHON_CUSTOM_CHECKS", "CPP_CUSTOM_CHECKS",
     "run_custom_security_checks", "check_syntax_validity",
     "run_bandit_if_available", "run_semgrep_if_available", "run_cppcheck_if_available",
+    "run_dlint_if_available", "run_flawfinder_if_available",
     # categories
     "CHECK_CATEGORY_MAP", "CHECK_CATEGORY_SUBSTRINGS", "VULN_CATEGORY_KEYWORDS",
     "deduplicate_findings", "finding_categories", "normalize_vuln_category",
     # remediation
     "build_repair_request", "get_remediation_hint",
     # evaluator + runner
-    "evaluate_security", "report_evaluator_availability",
+    "detect_security", "verify_security", "build_result_from_findings", "report_evaluator_availability",
     "is_better", "run_single_security_task", "run_security_experiment",
     "run_experiment_with_repeats", "run_paired_repair_comparison", "run_check_layer_ablation",
     "run_tool_calling_experiment",
@@ -89,5 +92,5 @@ __all__ = [
     "load_benchmark_dataset", "calibrate_evaluator", "is_calibration_eligible",
     "select_calibrated_benchmark_samples",
     "derive_expected_categories", "dataset_sample_to_task",
-    "dataset_sample_to_agent_check_task", "_custom_check_only_findings",
+    "dataset_sample_to_agent_check_task", "_detect_only_findings",
 ]

@@ -12,10 +12,14 @@ import json
 import matplotlib.pyplot as plt
 import pandas as pd
 
-# check_id prefixes are always CUSTOM_/BANDIT_/SEMGREP_ (see
-# custom_checks.py, bandit_check.py, semgrep_check.py), so the tool that
-# produced a finding can be read straight off its check_id.
-_TOOL_PREFIXES = {"CUSTOM": "Custom Checks", "BANDIT": "Bandit", "SEMGREP": "Semgrep"}
+# check_id prefixes match each wrapper module's own naming (custom_checks.py,
+# bandit_check.py, semgrep_check.py, cppcheck_check.py, dlint_check.py,
+# flawfinder_check.py), so the tool that produced a finding can be read
+# straight off its check_id.
+_TOOL_PREFIXES = {
+    "CUSTOM": "Custom Checks", "BANDIT": "Bandit", "SEMGREP": "Semgrep",
+    "CPPCHECK": "cppcheck", "DLINT": "dlint", "FLAWFINDER": "flawfinder",
+}
 
 
 def _count_findings_by_tool(raw_findings_json_column: pd.Series) -> dict[str, int]:
@@ -135,8 +139,9 @@ def plot_agent_comparison(iterative_df: pd.DataFrame, agent_df: pd.DataFrame,
                            colors: dict | None = None, save_path: str | None = None):
     """Compares the iterative generate->check->repair loop vs. the tool-calling
     agent. Both start from the same task prompt; the iterative pipeline calls
-    evaluate_security() from outside and builds a repair prompt, while the
-    agent calls check_security/verify_security_fix itself during generation.
+    detect_security()/verify_security() from outside and builds a repair
+    prompt, while the agent calls check_security/verify_security_fix itself
+    during generation.
 
     Left panel: secure pass rate. Right panel: average model generations per
     task (iterative: 1 initial + repair_attempts; agent: model_calls)."""

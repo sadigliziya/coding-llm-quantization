@@ -1,7 +1,7 @@
 Task Set,Layers,Pass Rate,Avg Findings
-Manual,Custom only,1.0,0.0
-Manual,Custom + Bandit,1.0,0.4
-Manual,Custom + Bandit + Semgrep,1.0,0.4
-Benchmark,Custom only,0.7,0.3
-Benchmark,Custom + Bandit,0.7,0.9
-Benchmark,Custom + Bandit + Semgrep,0.7,0.9
+Manual,Detect only,0.9,0.5
+Manual,Verify only,0.9,0.1
+Manual,Detect + Verify,0.9,0.5
+Benchmark,Detect only,0.6,1.0
+Benchmark,Verify only,0.6,0.4
+Benchmark,Detect + Verify,0.6,1.0

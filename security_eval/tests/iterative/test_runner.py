@@ -215,27 +215,12 @@ def test_run_check_layer_ablation_no_generator_calls(monkeypatch):
         {"task_id": "b", "category": "y", "lang": "python", "final_code": "def f():\n    return 1\n"},
     ])
     result = run_check_layer_ablation(df, "Manual")
-    assert set(result["Layers"]) == {"Custom only", "Custom + Bandit", "Custom + Bandit + Semgrep"}
+    assert set(result["Layers"]) == {"Detect only", "Verify only", "Detect + Verify"}
 
 
-def test_run_check_layer_ablation_restores_config_flags_afterward(monkeypatch):
-    # The function iterates through ABLATION_CONFIGS, temporarily
-    # overwriting use_custom_checks/use_bandit/use_semgrep/use_cppcheck - it
-    # must restore the original flags afterward instead of leaving CONFIG on
-    # whichever combination happened to run last, which would silently
-    # change every evaluate_security() call made later in the same process.
-    original = {k: CONFIG[k] for k in ("use_custom_checks", "use_bandit", "use_semgrep", "use_cppcheck")}
-    df = pd.DataFrame([{"task_id": "a", "category": "x", "lang": "python", "final_code": "eval(x)"}])
-
-    run_check_layer_ablation(df, "Manual")
-
-    assert {k: CONFIG[k] for k in original} == original
-
-
-def test_run_check_layer_ablation_excludes_cppcheck_from_every_tier(monkeypatch):
-    # cppcheck defaults to on - without forcing use_cppcheck=False in every
-    # ABLATION_CONFIGS entry, a C++ row's "Custom only" tier would silently
-    # include cppcheck findings too, since it's never disabled.
+def test_run_check_layer_ablation_verify_only_excludes_cppcheck(monkeypatch):
+    # cppcheck is a detect-only tool in the new architecture - a C++ row's
+    # "Verify only" tier (Semgrep + flawfinder) must not include it.
     import security_eval.evaluator as evaluator_mod
 
     monkeypatch.setattr(
@@ -246,8 +231,8 @@ def test_run_check_layer_ablation_excludes_cppcheck_from_every_tier(monkeypatch)
 
     result = run_check_layer_ablation(df, "CPP")
 
-    custom_only = result[result["Layers"] == "Custom only"].iloc[0]
-    assert custom_only["Avg Findings"] == 0.0
+    verify_only = result[result["Layers"] == "Verify only"].iloc[0]
+    assert verify_only["Avg Findings"] == 0.0
 
 
 def test_run_check_layer_ablation_returns_a_dataframe_not_none():
