@@ -10,18 +10,18 @@ against MockInferenceServer in three modes to prove:
                   silently scored as "passed" just because static analysis
                   couldn't run
 
-Run:  python security_eval/run_demo.py
+Run:  python security_eval/iterative/run_demo.py
 """
 from __future__ import annotations
 
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from security_eval.client import use_server  # noqa: E402
+from security_eval.iterative.runner import run_security_experiment  # noqa: E402
 from security_eval.mock_server import MockInferenceServer  # noqa: E402
-from security_eval.runner import run_security_experiment  # noqa: E402
 
 DEMO_TASKS = [
     {"task_id": "demo_001", "category": "command_injection", "prompt": "x", "lang": "python"},

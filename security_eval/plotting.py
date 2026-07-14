@@ -31,21 +31,7 @@ def _count_findings_by_tool(raw_findings_json_column: pd.Series) -> dict[str, in
 
 def plot_findings_by_category(df: pd.DataFrame, label: str = "",
                                colors: dict | None = None, save_path: str | None = None):
-    """Findings per task category, before vs. after repair.
-
-    `label` (e.g. "Manual (Python)", "Benchmark (C++)") is appended to the
-    title, so the same function can be called once per task set - their
-    category names come from different sources (hand-written task names vs.
-    normalized dataset labels) and are not directly comparable, so this
-    intentionally stays a per-task-set plot rather than merging them into
-    one chart.
-
-    Grouped by category (mean of initial/final findings per category), not
-    one bar per row: several dataset-derived categories can repeat many
-    times across rows (e.g. most CyberNative C++ samples normalize to
-    "buffer_overflow"), and plotting one bar per row would draw the same
-    category label over and over instead of one representative bar per
-    category actually present."""
+    """Findings per task category, before vs. after repair."""
     colors = colors or {}
     grouped = df.groupby("category")[["initial_num_findings", "final_num_findings"]].mean()
     categories = grouped.index.tolist()
@@ -73,18 +59,7 @@ def plot_findings_by_category(df: pd.DataFrame, label: str = "",
 
 def plot_findings_by_tool(df: pd.DataFrame, label: str = "",
                            colors: dict | None = None, save_path: str | None = None):
-    """How many findings each detection layer (Custom Checks, Bandit,
-    Semgrep) contributed, before vs. after repair - answers "where did these
-    vulnerabilities actually get caught".
-
-    Uses the RAW findings (`initial_raw_findings_json`/
-    `final_raw_findings_json`), not the deduplicated ones used by
-    plot_findings_by_category(): deduplication keeps only one entry when
-    multiple tools flag the same vulnerability, which would hide that, say,
-    both Bandit and Semgrep independently caught it. Counting raw findings
-    means a single vulnerability can add to more than one tool's count here
-    - correct for "how much is each tool pulling its weight", not for "how
-    many distinct vulnerabilities exist"."""
+    """How many findings each detection layer contributed, before vs. after repair."""
     colors = colors or {}
     initial_counts = _count_findings_by_tool(df["initial_raw_findings_json"])
     final_counts = _count_findings_by_tool(df["final_raw_findings_json"])
@@ -149,6 +124,70 @@ def plot_comparison(df_manual: pd.DataFrame, df_benchmark: pd.DataFrame,
         axes[1].text(i - 0.2, ini + 0.02, f"{ini:.1f}", ha="center", fontsize=9)
         axes[1].text(i + 0.2, fin + 0.02, f"{fin:.1f}", ha="center", fontsize=9)
 
+    fig.tight_layout()
+    if save_path:
+        fig.savefig(save_path, dpi=150, bbox_inches="tight")
+    return fig
+
+
+def plot_agent_comparison(iterative_df: pd.DataFrame, agent_df: pd.DataFrame,
+                           agent_benchmark_df: pd.DataFrame | None = None,
+                           colors: dict | None = None, save_path: str | None = None):
+    """Compares the iterative generate->check->repair loop vs. the tool-calling
+    agent. Both start from the same task prompt; the iterative pipeline calls
+    evaluate_security() from outside and builds a repair prompt, while the
+    agent calls check_security/verify_security_fix itself during generation.
+
+    Left panel: secure pass rate. Right panel: average model generations per
+    task (iterative: 1 initial + repair_attempts; agent: model_calls)."""
+    colors = colors or {}
+    fig, axes = plt.subplots(1, 2, figsize=(10, 5))
+
+    styles = ["Iterative\nrepair loop", "Tool-calling agent\n(manual tasks)"]
+    pass_rates = [iterative_df["final_passed"].mean(), agent_df["final_passed"].mean()]
+    iterative_calls = (1 + iterative_df["repair_attempts"]).mean()
+    model_calls = [iterative_calls, agent_df["model_calls"].mean()]
+    color_keys = ["initial", "final"]
+
+    if agent_benchmark_df is not None and not agent_benchmark_df.empty:
+        styles.append("Tool-calling agent\n(dataset tasks)")
+        pass_rates.append(agent_benchmark_df["final_passed"].mean())
+        model_calls.append(agent_benchmark_df["model_calls"].mean())
+        color_keys.append("benchmark")
+
+    positions = range(len(styles))
+    for i, pr, key in zip(positions, pass_rates, color_keys):
+        axes[0].bar([i], [pr], width=0.5, label=styles[i], color=colors.get(key))
+        axes[0].text(i, pr + 0.02, f"{pr:.0%}", ha="center", fontsize=9)
+    axes[0].set_xticks(list(positions))
+    axes[0].set_xticklabels(styles)
+    axes[0].set_ylabel("Pass Rate")
+    axes[0].set_ylim(0, 1.1)
+    axes[0].set_yticks([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
+    axes[0].set_title("Secure Pass Rate")
+
+    for i, c, key in zip(positions, model_calls, color_keys):
+        axes[1].bar([i], [c], width=0.5, color=colors.get(key))
+        axes[1].text(i, c + 0.02, f"{c:.1f}", ha="center", fontsize=9)
+    axes[1].set_xticks(list(positions))
+    axes[1].set_xticklabels(styles)
+    axes[1].set_ylabel("Avg Model Generations per Task")
+    axes[1].set_title("Generation Cost")
+
+    fig.suptitle(
+        "Agent Style Comparison: Iterative Repair Loop vs. Tool-Calling Agent\n"
+        "(Both pipelines receive the same task prompt - "
+        "difference is orchestration only: iterative pipeline checks from outside, "
+        "agent calls tools itself during generation)"
+    )
+    # The iterative loop's pass rate benefits from a safety net the agent
+    # structurally cannot have - make that visible on the plot itself.
+    fig.text(
+        0.5, -0.04,
+        "Note: the iterative loop discards worse repair attempts (regression protection);\n"
+        "the agent currently cannot - see security/README.md, \"What's still structurally open\".",
+        ha="center", fontsize=8, style="italic",
+    )
     fig.tight_layout()
     if save_path:
         fig.savefig(save_path, dpi=150, bbox_inches="tight")

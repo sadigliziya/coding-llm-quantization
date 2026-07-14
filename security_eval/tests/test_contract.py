@@ -1,22 +1,25 @@
-"""Tests for contract.py, config.py, tasks.py, client.py."""
+"""Tests for contract.py, config.py, iterative/tasks.py, client.py."""
 from __future__ import annotations
+
+import pytest
 
 import security_eval.client as client
 from security_eval.config import CONFIG, EVALUATOR_VERSION, SECURE_CODING_PREFIX
-from security_eval.contract import Request, Response, last_assistant_message
-from security_eval.tasks import SECURITY_TASKS
+from security_eval.contract import Request, Response
+from security_eval.iterative.tasks import SECURITY_TASKS
 
 
 def test_config_has_expected_keys():
     for key in (
         "max_new_tokens", "temperature", "run_repair", "max_repair_attempts",
         "use_secure_prompt", "use_custom_checks", "use_bandit", "use_semgrep",
+        "use_cppcheck",
         "server_url", "repair_server_url", "repair_temperature",
         "repair_max_new_tokens", "benchmark_n", "benchmark_seed",
-        "use_gold_reference_repair",
+        "use_gold_reference_repair", "request_timeout_seconds",
     ):
         assert key in CONFIG, key
-    assert EVALUATOR_VERSION == "1.0"
+    assert EVALUATOR_VERSION == "1.1"
     assert "security-conscious developer" in SECURE_CODING_PREFIX
 
 
@@ -33,12 +36,7 @@ def test_request_response_dataclasses():
     assert req.generation_params["temperature"] == 0.2
 
     resp = Response(conversation=[{"role": "assistant", "content": "hi"}], performance={})
-    assert last_assistant_message(resp.conversation) == "hi"
-
-
-def test_last_assistant_message_empty_and_none():
-    assert last_assistant_message([]) == ""
-    assert last_assistant_message([{"role": "assistant", "content": None}]) == ""
+    assert resp.conversation[0]["content"] == "hi"
 
 
 def test_build_request_secure_prompt_toggle():
@@ -90,6 +88,114 @@ def test_call_generator_hits_configured_server_url(monkeypatch):
     assert seen["url"] == "http://example.test/generate"
     assert result["conversation"][0]["content"] == "code"
     assert result["performance"]["latency_seconds"] == 1.2
+
+
+# --- Server --tools configuration must match what the caller expects ---
+def _fake_response_with_tools(tools):
+    return _FakeResponse({
+        "configuration": {"tools": tools},
+        "conversation": [{"role": "assistant", "content": "code"}],
+        "performance": {"total_generation_time_s": 1.0},
+    })
+
+
+def test_call_generator_raises_on_tool_mismatch(monkeypatch):
+    client._VERIFIED_SERVER_TOOLS.clear()
+    monkeypatch.setattr(client.requests, "post", lambda url, json, timeout: _fake_response_with_tools(["check_security"]))
+    monkeypatch.setitem(CONFIG, "server_url", "http://mismatch.test")
+
+    with pytest.raises(RuntimeError, match="tools=\\['check_security'\\]"):
+        client.call_generator({"prompt": "hi", "generation_params": {}}, expected_tools=[])
+
+
+def test_call_generator_passes_when_tools_match(monkeypatch):
+    client._VERIFIED_SERVER_TOOLS.clear()
+    monkeypatch.setattr(client.requests, "post", lambda url, json, timeout: _fake_response_with_tools(["check_security"]))
+    monkeypatch.setitem(CONFIG, "server_url", "http://match.test")
+
+    result = client.call_generator({"prompt": "hi", "generation_params": {}}, expected_tools=["check_security"])
+    assert result["conversation"][0]["content"] == "code"
+
+
+def test_call_generator_skips_check_when_expected_tools_is_none(monkeypatch):
+    client._VERIFIED_SERVER_TOOLS.clear()
+    # A server with unexpected tools must not raise when the caller didn't opt in to the check.
+    monkeypatch.setattr(client.requests, "post", lambda url, json, timeout: _fake_response_with_tools(["execute_python"]))
+    monkeypatch.setitem(CONFIG, "server_url", "http://unchecked.test")
+
+    result = client.call_generator({"prompt": "hi", "generation_params": {}})
+    assert result["conversation"][0]["content"] == "code"
+
+
+def test_call_generator_only_checks_tools_once_per_server_and_tool_set(monkeypatch):
+    # The cache is keyed on (server_url, expected_tools) together, so a
+    # repeated call with the SAME expected_tools does not need re-checking.
+    client._VERIFIED_SERVER_TOOLS.clear()
+    calls = {"n": 0}
+
+    def fake_post(url, json, timeout):
+        calls["n"] += 1
+        return _fake_response_with_tools(["check_security"])
+
+    monkeypatch.setattr(client.requests, "post", fake_post)
+    monkeypatch.setitem(CONFIG, "server_url", "http://cached.test")
+
+    client.call_generator({"prompt": "hi", "generation_params": {}}, expected_tools=["check_security"])
+    client.call_generator({"prompt": "hi", "generation_params": {}}, expected_tools=["check_security"])
+    assert calls["n"] == 2  # still two /generate calls, just no re-validation
+    assert ("http://cached.test", ("check_security",)) in client._VERIFIED_SERVER_TOOLS
+
+
+def test_call_generator_rechecks_when_expected_tools_differs_for_same_url(monkeypatch):
+    # Caching only on server_url would let a second call to the SAME URL
+    # with a DIFFERENT expected_tools silently skip validation - missing
+    # exactly the iterative-vs-agent server mismatch this guard exists to
+    # catch
+    client._VERIFIED_SERVER_TOOLS.clear()
+    monkeypatch.setattr(client.requests, "post", lambda url, json, timeout: _fake_response_with_tools(["check_security"]))
+    monkeypatch.setitem(CONFIG, "server_url", "http://cached.test")
+
+    # First call: expected_tools matches the server's actual tools - passes.
+    client.call_generator({"prompt": "hi", "generation_params": {}}, expected_tools=["check_security"])
+
+    # Second call, SAME url, but expecting no tools (e.g. the iterative loop
+    # assuming a tools-free server) - must still be validated independently
+    # and must raise, not silently reuse the first call's cached result.
+    with pytest.raises(RuntimeError, match="tools=\\['check_security'\\]"):
+        client.call_generator({"prompt": "hi", "generation_params": {}}, expected_tools=[])
+
+
+def test_call_generator_passes_through_agent_loop_metrics(monkeypatch):
+    # model_calls/tool_calls (only present when the server ran the
+    # tool-calling agent loop) must reach the caller, not be silently dropped
+    # by the performance allowlist.
+    def fake_post(url, json, timeout):
+        return _FakeResponse({
+            "conversation": [{"role": "assistant", "content": "code"}],
+            "performance": {
+                "total_generation_time_s": 1.0, "tokens_per_second": 5,
+                "model_calls": 2, "tool_calls": 1,
+            },
+        })
+
+    monkeypatch.setattr(client.requests, "post", fake_post)
+    result = client.call_generator({"prompt": "hi", "generation_params": {}})
+    assert result["performance"]["model_calls"] == 2
+    assert result["performance"]["tool_calls"] == 1
+
+
+def test_call_generator_agent_loop_metrics_default_to_none(monkeypatch):
+    # A server without the agent loop simply doesn't send these fields.
+    def fake_post(url, json, timeout):
+        return _FakeResponse({
+            "conversation": [{"role": "assistant", "content": "code"}],
+            "performance": {"total_generation_time_s": 1.0},
+        })
+
+    monkeypatch.setattr(client.requests, "post", fake_post)
+    result = client.call_generator({"prompt": "hi", "generation_params": {}})
+    assert result["performance"]["model_calls"] is None
+    assert result["performance"]["tool_calls"] is None
 
 
 def test_call_repair_generator_uses_repair_url_when_set(monkeypatch):

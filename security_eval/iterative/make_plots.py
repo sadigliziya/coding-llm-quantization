@@ -1,21 +1,8 @@
 """
 Regenerates the security plots from already-saved results CSVs, without a
-server, model, or re-running the experiment. Use this to change colors/style
-- edit the COLORS dict below (or pass your own) and re-run.
+server, model, or re-running the experiment.
 
-    python security_eval/make_plots.py
-
-Reads:  security_eval/results/results_security.csv,
-        security_eval/results/results_security_benchmark.csv,
-        security_eval/results/results_security_cpp.csv (skipped with a
-        message if missing - not every run necessarily produces C++ results)
-Writes into security_eval/plots/: security_comparison_plot.png,
-        security_findings_by_category_manual.png,
-        security_findings_by_category_benchmark.png,
-        security_findings_by_category_cpp.png (only if the C++ CSV exists),
-        security_findings_by_tool_manual.png,
-        security_findings_by_tool_benchmark.png,
-        security_findings_by_tool_cpp.png (only if the C++ CSV exists)
+    python security_eval/iterative/make_plots.py
 """
 from __future__ import annotations
 
@@ -23,7 +10,7 @@ import sys
 from pathlib import Path
 
 THIS_DIR = Path(__file__).resolve().parent
-REPO_ROOT = THIS_DIR.parent
+REPO_ROOT = THIS_DIR.parent.parent
 RESULTS_DIR = THIS_DIR / "results"
 PLOTS_DIR = THIS_DIR / "plots"
 if str(REPO_ROOT) not in sys.path:

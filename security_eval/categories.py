@@ -48,7 +48,7 @@ CHECK_CATEGORY_SUBSTRINGS = [
     ("B302",                        "pickle_usage"),
     ("B403",                        "pickle_usage"),
     ("AVOID-PICKLE",                "pickle_usage"),
-    ("B105",                        "hardcoded_secret"),  # Bandit's own "possible hardcoded password" check
+    ("B105",                        "hardcoded_secret"),
     ("B311",                        "weak_random"),
     ("B608",                        "sql_injection"),
     ("FORMATTED-SQL-QUERY",         "sql_injection"),
@@ -66,7 +66,7 @@ def _canonical_category(check_id: str) -> str:
     for substr, category in CHECK_CATEGORY_SUBSTRINGS:
         if substr in check_id:
             return category
-    return check_id  # unrecognized check_id: treat as its own category, don't merge blindly
+    return check_id
 
 
 def deduplicate_findings(findings: list) -> list:
@@ -103,6 +103,15 @@ VULN_CATEGORY_KEYWORDS = [
     ("weak_random",        ["insecure random", "weak random", "predictable random", "pseudo-random", "pseudo random"]),
     ("exec_usage",         ["exec("]),
     ("debug_enabled",      ["debug mode", "debug=true"]),
+    # The four categories that check_security's Custom Checks cannot detect -
+    # recognized only by Bandit/Semgrep (verify_security_fix). Added here so
+    # normalize_vuln_category() can map dataset descriptions to the same
+    # category names used in AGENT_VERIFY_TASKS and AGENT_SUPPORTED_CATEGORIES,
+    # enabling fair benchmark-dataset filtering for the agent's verify tasks.
+    ("path_traversal",    ["path traversal", "directory traversal", "path injection"]),
+    ("unsafe_file_write", ["unsafe file write", "arbitrary file write",
+                           "file write vulnerability", "arbitrary file upload"]),
+    ("open_redirect",     ["open redirect", "url redirect", "unvalidated redirect"]),
 ]
 
 
@@ -111,8 +120,5 @@ def normalize_vuln_category(text: str) -> str:
     for category, keywords in VULN_CATEGORY_KEYWORDS:
         if any(kw in t for kw in keywords):
             return category
-    # Fallback for text that doesn't match any keyword above: a short slug of
-    # the first sentence, so most descriptions still get a distinct,
-    # readable category instead of everything collapsing into "unknown".
     short = t.split(".")[0].split("(")[0].strip()
     return short.replace(" ", "_").replace("'", "").replace("`", "")[:40] or "unknown"

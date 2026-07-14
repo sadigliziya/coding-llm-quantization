@@ -3,11 +3,11 @@ Runs the full security evaluation pipeline against a live inference server.
 
 Start the server first (see inference_server/demo/README.md), then:
 
-    python security_eval/run_all_experiments.py
+    python security_eval/iterative/run_all_experiments.py
 
 Writes results_security.csv, results_security_benchmark.csv,
-results_security_cpp.csv into security_eval/results/, and all plots
-(including security_comparison_plot.png) into security_eval/plots/.
+results_security_cpp.csv into security_eval/iterative/results/, and all plots
+(including security_comparison_plot.png) into security_eval/iterative/plots/.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 THIS_DIR = Path(__file__).resolve().parent
-REPO_ROOT = THIS_DIR.parent
+REPO_ROOT = THIS_DIR.parent.parent
 RESULTS_DIR = THIS_DIR / "results"
 PLOTS_DIR = THIS_DIR / "plots"
 if str(REPO_ROOT) not in sys.path:
@@ -25,6 +25,7 @@ import pandas as pd  # noqa: E402
 
 from security_eval import (  # noqa: E402
     CONFIG,
+    EVALUATOR_VERSION,
     SECURITY_TASKS,
     calibrate_evaluator,
     dataset_sample_to_task,
@@ -38,14 +39,36 @@ from security_eval import (  # noqa: E402
 from security_eval.plotting import plot_comparison, plot_findings_by_category, plot_findings_by_tool
 
 
-def _print_calibration(dataset) -> None:
+def _print_calibration(dataset, results_dir: Path) -> None:
+    """Runs evaluator calibration, prints results, and saves calibration.csv.
+    Skips the calibration run (but still prints) if calibration.csv already
+    exists with the same evaluator_version - useful when re-running plots or
+    the ablation after an earlier full run, avoiding a repeated dataset scan."""
     print("\n=== Evaluator Calibration ===")
+    calibration_path = results_dir / "calibration.csv"
+
+    if calibration_path.exists():
+        existing = pd.read_csv(calibration_path)
+        if (
+            "evaluator_version" in existing.columns
+            and existing["evaluator_version"].iloc[0] == EVALUATOR_VERSION
+        ):
+            print(f"(Skipped - calibration.csv already exists for evaluator_version={EVALUATOR_VERSION})")
+            print(existing.drop(columns=["evaluator_version"]).to_string(index=False))
+            return
+
     calibration_df, fp_examples, fp_categories = calibrate_evaluator(dataset)
-    print(calibration_df.to_string(index=False))
+    calibration_df["evaluator_version"] = EVALUATOR_VERSION
+    calibration_df.to_csv(calibration_path, index=False)
+    print(f"Saved: {calibration_path}")
+    print(calibration_df.drop(columns=["evaluator_version"]).to_string(index=False))
     if fp_categories:
         print("\nFalse-positive findings on SAFE code, by check:")
         for check_id, cnt in sorted(fp_categories.items(), key=lambda kv: -kv[1]):
             print(f"  {check_id}: {cnt}")
+    if fp_examples:
+        print(f"\n({len(fp_examples)} false-positive example(s) found - "
+              "check calibration.csv's fp_examples column for details)")
 
 
 def _build_tasks(dataset, lang_dataset, label: str) -> tuple[list, pd.DataFrame]:
@@ -65,13 +88,11 @@ def main() -> None:
     wait_until_server_ready()
     report_evaluator_availability()
 
-    # --- Dataset + calibration (before any experiment, per the same
-    # reasoning as the notebook: know the evaluator's trustworthiness before
-    # trusting any results) ---
+    # --- Dataset + calibration ---
     benchmark_dataset = load_benchmark_dataset()
     benchmark_dataset_py = benchmark_dataset.filter(lambda x: x["lang"] == "python")
     benchmark_dataset_c = benchmark_dataset.filter(lambda x: x["lang"] == "c++")
-    _print_calibration(benchmark_dataset)
+    _print_calibration(benchmark_dataset, RESULTS_DIR)
 
     benchmark_tasks, excluded_py = _build_tasks(benchmark_dataset, benchmark_dataset_py, "Python")
     benchmark_tasks_c, excluded_c = _build_tasks(benchmark_dataset, benchmark_dataset_c, "C++")
@@ -93,7 +114,10 @@ def main() -> None:
     print("\n=== Check-Layer Ablation ===")
     ablation_manual = run_check_layer_ablation(results_df, "Manual")
     ablation_benchmark = run_check_layer_ablation(results_benchmark_df, "Benchmark")
-    print(pd.concat([ablation_manual, ablation_benchmark], ignore_index=True).to_string(index=False))
+    ablation_df = pd.concat([ablation_manual, ablation_benchmark], ignore_index=True)
+    ablation_df.to_csv(RESULTS_DIR / "results_security_ablation.csv", index=False)
+    print(f"Saved: {RESULTS_DIR / 'results_security_ablation.csv'}")
+    print(ablation_df.to_string(index=False))
 
     # --- C++ benchmark tasks ---
     print("\n=== C++ Benchmark Tasks ===")
@@ -102,11 +126,6 @@ def main() -> None:
     print(f"Saved: {RESULTS_DIR / 'results_security_cpp.csv'}")
 
     # --- Plots ---
-    # A terminal script has no inline display - every plot needs an explicit
-    # save_path or it's silently lost. One findings-by-category plot per task
-    # set: their category names come from different sources (hand-written
-    # task names vs. normalized dataset labels) and aren't directly
-    # comparable, so this is intentionally three plots, not one merged chart.
     plot_findings_by_category(
         results_df, label="Manual (Python)",
         save_path=str(PLOTS_DIR / "security_findings_by_category_manual.png"),
@@ -119,8 +138,6 @@ def main() -> None:
         results_cpp_df, label="Benchmark (C++)",
         save_path=str(PLOTS_DIR / "security_findings_by_category_cpp.png"),
     )
-    # Same three-way split for "which tool caught it" - see
-    # plot_findings_by_tool()'s docstring for why this uses raw findings.
     plot_findings_by_tool(
         results_df, label="Manual (Python)",
         save_path=str(PLOTS_DIR / "security_findings_by_tool_manual.png"),

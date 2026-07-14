@@ -10,8 +10,11 @@ description of its parameters, and register it in ``AVAILABLE_TOOLS``.
 
 from __future__ import annotations
 
+import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from typing import Callable, Dict, List
 
@@ -20,6 +23,16 @@ from typing import Callable, Dict, List
 # stalling the whole generation — and, because generation is serialized behind a
 # lock, the whole server.
 DEFAULT_EXECUTION_TIMEOUT_S = 30
+
+# C++ toolchain used by :func:`execute_cpp`. g++ is the default (usually
+# preinstalled on Colab/Kaggle images); we fall back to clang++ if it is the
+# only one present. The standard/flags are fixed server-side rather than exposed
+# to the model — see ``execute_cpp`` for why.
+CPP_STANDARD = "c++20"
+# Correctness eval, not a benchmark: -O0 compiles faster (matters inside the
+# lock-serialized agent loop) and -Wall turns likely bugs into readable compiler
+# output the agent can act on next turn.
+CPP_COMPILE_FLAGS = ["-std=" + CPP_STANDARD, "-O0", "-Wall"]
 
 
 @dataclass(frozen=True)
@@ -108,7 +121,14 @@ def check_python_syntax(code: str) -> str:
     """
     try:
         compile(code, "<submitted code>", "exec")
+    except (ValueError, TypeError) as exc:
+        # e.g. source containing null bytes — not a SyntaxError but not valid.
+        return f"Error: could not parse code: {exc}"
     except SyntaxError as exc:
+        # Some unparseable inputs (e.g. null bytes) surface as a SyntaxError with
+        # no location on newer Pythons; treat those as parse failures too.
+        if exc.lineno is None and exc.offset is None:
+            return f"Error: could not parse code: {exc.msg}"
         location = f"line {exc.lineno}" if exc.lineno else "unknown location"
         if exc.offset:
             location += f", column {exc.offset}"
@@ -119,10 +139,214 @@ def check_python_syntax(code: str) -> str:
             if exc.offset and exc.offset >= 1:
                 message += "\n    " + " " * (exc.offset - 1) + "^"
         return message
-    except (ValueError, TypeError) as exc:
-        # e.g. source containing null bytes — not a SyntaxError but not valid.
-        return f"Error: could not parse code: {exc}"
     return "Syntax OK: no errors found."
+
+
+def _find_cpp_compiler() -> str | None:
+    """Return the path to a C++ compiler (g++ preferred, clang++ fallback)."""
+    for candidate in ("g++", "clang++"):
+        path = shutil.which(candidate)
+        if path:
+            return path
+    return None
+
+
+def execute_cpp(code: str) -> str:
+    """Compile a C++ program and run it, returning its combined output.
+
+    Unlike Python, C++ is a two-phase operation: the source is first compiled
+    with a fixed toolchain (see :data:`CPP_COMPILE_FLAGS`) and only the produced
+    binary is run. The two phases have distinct, common failure modes, so they
+    are reported distinctly — a compile error comes back labelled
+    ``Compilation failed`` with the compiler diagnostics, while a runtime crash
+    comes back as program output plus a non-zero exit code. That gives the agent
+    the "does it even build?" vs "does it behave?" signal without needing a
+    separate tool to ask each question.
+
+    The compiler flags are intentionally *not* exposed to the model: a fixed,
+    sensible default is far more robust for small models than an extra parameter
+    they have to fill correctly. Both the compile and the run get their own
+    :data:`DEFAULT_EXECUTION_TIMEOUT_S` ceiling.
+
+    NOTE: this compiles and runs arbitrary, model-generated *native* code with
+    no sandbox beyond process isolation and a timeout — even less contained than
+    :func:`execute_python`, since there is no interpreter between the model and
+    the CPU. Acceptable only for a throwaway evaluation host; harden before
+    exposing on a shared or networked machine.
+    """
+    compiler = _find_cpp_compiler()
+    if compiler is None:
+        return (
+            "Error: no C++ compiler found. Install g++ (or clang++) and ensure "
+            "it is on PATH."
+        )
+
+    # A dedicated temp dir holds both the source and the binary; it (and the
+    # binary) are removed on exit, so nothing leaks between calls.
+    with tempfile.TemporaryDirectory() as workdir:
+        source_path = os.path.join(workdir, "main.cpp")
+        binary_path = os.path.join(workdir, "program")
+        with open(source_path, "w") as source_file:
+            source_file.write(code)
+
+        # --- Phase 1: compile ------------------------------------------------
+        try:
+            compiled = subprocess.run(
+                [compiler, *CPP_COMPILE_FLAGS, source_path, "-o", binary_path],
+                capture_output=True,
+                text=True,
+                timeout=DEFAULT_EXECUTION_TIMEOUT_S,
+            )
+        except subprocess.TimeoutExpired:
+            return f"Error: compilation timed out after {DEFAULT_EXECUTION_TIMEOUT_S}s."
+
+        if compiled.returncode != 0:
+            diagnostics = compiled.stderr.strip() or compiled.stdout.strip()
+            return f"Compilation failed:\n{diagnostics}"
+
+        # --- Phase 2: run the produced binary --------------------------------
+        try:
+            ran = subprocess.run(
+                [binary_path],
+                capture_output=True,
+                text=True,
+                timeout=DEFAULT_EXECUTION_TIMEOUT_S,
+            )
+        except subprocess.TimeoutExpired:
+            return f"Error: execution timed out after {DEFAULT_EXECUTION_TIMEOUT_S}s."
+
+    parts: List[str] = []
+    if ran.stdout:
+        parts.append(ran.stdout)
+    if ran.stderr:
+        parts.append(ran.stderr)
+    if ran.returncode != 0:
+        parts.append(f"[process exited with code {ran.returncode}]")
+
+    output = "\n".join(part.rstrip("\n") for part in parts if part)
+    # Distinguish "built and ran cleanly, printed nothing" from "no result".
+    return output if output else "[no output]"
+
+
+def check_security(code: str, lang: str = "python") -> str:
+    """Check code for common security vulnerabilities without running it.
+    ``lang`` is ``"python"`` (default) or ``"c++"``. Uses only stdlib-based
+    checks, no Bandit/Semgrep (see verify_security_fix for those).
+
+    Each finding gets a "Fix:" hint; hard categories (eval, pickle,
+    hardcoded secrets, weak randomness) also get a worked example and a
+    "Critical:" instruction.
+    """
+    from security_eval.custom_checks import check_syntax_validity, run_custom_security_checks
+    from security_eval.remediation import collect_hard_instructions, get_remediation_hint, select_remediation_example
+
+    lang = lang if lang in ("c", "c++", "cpp") else "python"
+    findings = run_custom_security_checks(code, lang) + check_syntax_validity(code, lang)
+    if not findings:
+        return "No security issues found."
+
+    lines = []
+    for f in findings:
+        line = f"- [{f['severity']}] {f['check_id']}: {f['message']}"
+        hint = get_remediation_hint(f["check_id"])
+        if hint:
+            line += f"\n  Fix: {hint}"
+        lines.append(line)
+    output = "Security issues found:\n" + "\n".join(lines)
+
+    example = select_remediation_example(findings)
+    if example:
+        output += f"\n\nWorked example:\n{example}"
+
+    hard_instructions = collect_hard_instructions(findings)
+    if hard_instructions:
+        output += "\n\nCritical:\n" + "\n".join(f"  - {h}" for h in hard_instructions)
+
+    return output
+
+
+def verify_security_fix(code: str, lang: str = "python") -> str:
+    """Independently verify a fix using Bandit + Semgrep (+ cppcheck for
+    C++) - deliberately not check_security's pattern-based checks, so a fix
+    can't pass just by evading the pattern that flagged it. ``lang`` is
+    ``"python"`` (default) or ``"c++"``; Bandit is Python-only, cppcheck is
+    C/C++-only.
+
+    Genuinely depends on these CLI tools being on PATH; if none are
+    available, returns an honest "unavailable" notice instead of a silent
+    "clean". Only MEDIUM/HIGH findings count as issues - Bandit's LOW
+    findings are blanket advisories, reported as a count only.
+    """
+    import shutil
+
+    from security_eval.bandit_check import run_bandit_if_available
+    from security_eval.categories import deduplicate_findings
+    from security_eval.cppcheck_check import run_cppcheck_if_available
+    from security_eval.remediation import collect_hard_instructions, get_remediation_hint, select_remediation_example
+    from security_eval.semgrep_check import run_semgrep_if_available
+
+    lang = lang if lang in ("c", "c++", "cpp") else "python"
+    is_python = lang == "python"
+    bandit_ok = is_python and shutil.which("bandit") is not None
+    semgrep_ok = shutil.which("semgrep") is not None
+    cppcheck_ok = (not is_python) and shutil.which("cppcheck") is not None
+
+    if not bandit_ok and not semgrep_ok and not cppcheck_ok:
+        applicable_tools = "Bandit/Semgrep" if is_python else "Semgrep/cppcheck"
+        return (
+            f"Independent verification unavailable: none of {applicable_tools} "
+            "is installed on this server. This is not a security verdict - "
+            "it means nothing was actually checked. Ask whoever runs the "
+            f"server to install {applicable_tools}, or rely on "
+            "check_security's Custom Checks instead."
+        )
+
+    findings: List[dict] = []
+    if bandit_ok:
+        findings += run_bandit_if_available(code)
+    if semgrep_ok:
+        findings += run_semgrep_if_available(code, lang)
+    if cppcheck_ok:
+        findings += run_cppcheck_if_available(code)
+    findings = deduplicate_findings(findings)
+
+    # Same pass criterion as evaluate_security(): only MEDIUM/HIGH block a
+    # pass. LOW findings (e.g. Bandit's B404 on any subprocess usage) are
+    # broad advisories, not confirmed issues.
+    blocking = [f for f in findings if f["severity"] in ("HIGH", "MEDIUM")]
+    advisory_count = len(findings) - len(blocking)
+
+    tools_used = " + ".join(
+        name for name, ok in (("Bandit", bandit_ok), ("Semgrep", semgrep_ok), ("cppcheck", cppcheck_ok)) if ok
+    )
+    if not blocking:
+        output = f"Independent verification ({tools_used}): no blocking issues found."
+        if advisory_count:
+            output += (
+                f" ({advisory_count} LOW-severity advisory finding(s) also reported - "
+                "broad usage warnings, not confirmed vulnerabilities; they do not "
+                "need to be fixed.)"
+            )
+        return output
+
+    lines = []
+    for f in blocking:
+        line = f"- [{f['severity']}] {f['check_id']}: {f['message']}"
+        hint = get_remediation_hint(f["check_id"])
+        if hint:
+            line += f"\n  Fix: {hint}"
+        lines.append(line)
+    output = f"Independent verification ({tools_used}) found issues:\n" + "\n".join(lines)
+
+    example = select_remediation_example(blocking)
+    if example:
+        output += f"\n\nWorked example:\n{example}"
+
+    hard_instructions = collect_hard_instructions(blocking)
+    if hard_instructions:
+        output += "\n\nCritical:\n" + "\n".join(f"  - {h}" for h in hard_instructions)
+
+    return output
 
 
 # ---------------------------------------------------------------------------
@@ -170,6 +394,83 @@ AVAILABLE_TOOLS: Dict[str, Tool] = {
             "required": ["code"],
         },
         func=check_python_syntax,
+    ),
+    "execute_cpp": Tool(
+        name="execute_cpp",
+        description=(
+            "Compile and run a complete C++ program, returning whatever it "
+            "writes to stdout/stderr. Provide a full program including any "
+            "#includes and a main() function. If it does not compile, you get "
+            "the compiler errors back instead of program output. The program "
+            "runs in a fresh process with no persisted state between calls, so "
+            "print anything you need to see."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "description": "The complete C++ source to compile and run.",
+                },
+            },
+            "required": ["code"],
+        },
+        func=execute_cpp,
+    ),
+    "check_security": Tool(
+        name="check_security",
+        description=(
+            "Check a snippet of Python or C++ code for common security "
+            "vulnerabilities WITHOUT running it. Returns either"
+            "'No security issues found.' or a list of findings with severity "
+            "and a short explanation. Use this to review your own code before "
+            "giving a final answer, and fix anything it flags."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "description": "The source code to check for security issues.",
+                },
+                "lang": {
+                    "type": "string",
+                    "enum": ["python", "c++"],
+                    "description": "The language of the code. Defaults to python if omitted.",
+                },
+            },
+            "required": ["code"],
+        },
+        func=check_security,
+    ),
+    "verify_security_fix": Tool(
+        name="verify_security_fix",
+        description=(
+            "Independently verify a security fix using Bandit and Semgrep - "
+            "deliberately different tools than check_security, so a fix "
+            "cannot pass just by evading check_security's own pattern match. "
+            "Use this AFTER fixing issues check_security reported, on your "
+            "corrected code (not instead of check_security, and not on "
+            "unchanged code). Returns 'no issues found', a list of findings, "
+            "or an honest notice if neither Bandit nor Semgrep is installed "
+            "on this server."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "description": "The corrected source code to independently verify.",
+                },
+                "lang": {
+                    "type": "string",
+                    "enum": ["python", "c++"],
+                    "description": "The language of the code. Defaults to python if omitted.",
+                },
+            },
+            "required": ["code"],
+        },
+        func=verify_security_fix,
     ),
 }
 

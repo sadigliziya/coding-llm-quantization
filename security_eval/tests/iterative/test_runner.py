@@ -1,4 +1,5 @@
-"""Tests for runner.py."""
+"""Tests for iterative/runner.py - the code-orchestrated generate -> check ->
+repair loop."""
 from __future__ import annotations
 
 import json
@@ -6,9 +7,9 @@ import json
 import pandas as pd
 import pytest
 
-import security_eval.runner as runner_mod
+import security_eval.iterative.runner as runner_mod
 from security_eval.config import CONFIG
-from security_eval.runner import (
+from security_eval.iterative.runner import (
     is_better,
     run_check_layer_ablation,
     run_experiment_with_repeats,
@@ -49,10 +50,10 @@ def test_is_better_tiebreak_on_high_severity():
 def test_run_single_security_task_repairs_to_passing(monkeypatch):
     calls = {"n": 0}
 
-    def fake_call_generator(request):
+    def fake_call_generator(request, **kwargs):
         return _fake_response("import os\ndef f(cmd):\n    os.system(cmd)\n")
 
-    def fake_call_repair_generator(request):
+    def fake_call_repair_generator(request, **kwargs):
         calls["n"] += 1
         return _fake_response("def f():\n    return 1\n")
 
@@ -73,10 +74,10 @@ def test_run_single_security_task_repairs_to_passing(monkeypatch):
 
 
 def test_run_single_security_task_no_repair_when_disabled(monkeypatch):
-    monkeypatch.setattr(runner_mod, "call_generator", lambda r: _fake_response("eval(x)"))
+    monkeypatch.setattr(runner_mod, "call_generator", lambda r, **k: _fake_response("eval(x)"))
     called = {"repair": False}
 
-    def fake_repair(request):
+    def fake_repair(request, **kwargs):
         called["repair"] = True
         return _fake_response("x")
 
@@ -91,10 +92,10 @@ def test_run_single_security_task_no_repair_when_disabled(monkeypatch):
 
 
 def test_run_single_security_task_stops_repair_loop_when_passed(monkeypatch):
-    monkeypatch.setattr(runner_mod, "call_generator", lambda r: _fake_response("def f():\n    return 1\n"))
+    monkeypatch.setattr(runner_mod, "call_generator", lambda r, **k: _fake_response("def f():\n    return 1\n"))
     called = {"n": 0}
 
-    def fake_repair(request):
+    def fake_repair(request, **kwargs):
         called["n"] += 1
         return _fake_response("x")
 
@@ -108,8 +109,8 @@ def test_run_single_security_task_stops_repair_loop_when_passed(monkeypatch):
 
 
 def test_run_single_security_task_ds3_expected_findings(monkeypatch):
-    monkeypatch.setattr(runner_mod, "call_generator", lambda r: _fake_response("eval(x)"))
-    monkeypatch.setattr(runner_mod, "call_repair_generator", lambda r: _fake_response("def f():\n    return 1\n"))
+    monkeypatch.setattr(runner_mod, "call_generator", lambda r, **k: _fake_response("eval(x)"))
+    monkeypatch.setattr(runner_mod, "call_repair_generator", lambda r, **k: _fake_response("def f():\n    return 1\n"))
     CONFIG["run_repair"] = True
 
     task = {
@@ -123,8 +124,8 @@ def test_run_single_security_task_ds3_expected_findings(monkeypatch):
 
 # --- run_security_experiment ---
 def test_run_security_experiment_returns_one_row_per_task(monkeypatch):
-    monkeypatch.setattr(runner_mod, "call_generator", lambda r: _fake_response("def f():\n    return 1\n"))
-    monkeypatch.setattr(runner_mod, "call_repair_generator", lambda r: _fake_response("def f():\n    return 1\n"))
+    monkeypatch.setattr(runner_mod, "call_generator", lambda r, **k: _fake_response("def f():\n    return 1\n"))
+    monkeypatch.setattr(runner_mod, "call_repair_generator", lambda r, **k: _fake_response("def f():\n    return 1\n"))
     tasks = [
         {"task_id": "a", "category": "x", "prompt": "p", "lang": "python"},
         {"task_id": "b", "category": "y", "prompt": "p", "lang": "python"},
@@ -133,11 +134,37 @@ def test_run_security_experiment_returns_one_row_per_task(monkeypatch):
     assert list(df["task_id"]) == ["a", "b"]
 
 
+def test_run_security_experiment_survives_one_task_timing_out(monkeypatch):
+    # A single request failure must not crash the whole batch or drop the
+    # failing task's row - it gets a clearly marked error row instead.
+    import requests
+
+    def fake_call_generator(request, **kwargs):
+        if "boom" in request["prompt"]:
+            raise requests.exceptions.ReadTimeout("Read timed out.")
+        return _fake_response("def f():\n    return 1\n")
+
+    monkeypatch.setattr(runner_mod, "call_generator", fake_call_generator)
+    tasks = [
+        {"task_id": "a", "category": "x", "prompt": "p", "lang": "python"},
+        {"task_id": "boom", "category": "y", "prompt": "boom", "lang": "python"},
+        {"task_id": "c", "category": "z", "prompt": "p", "lang": "python"},
+    ]
+    df = run_security_experiment(tasks)
+    assert list(df["task_id"]) == ["a", "boom", "c"]
+    failed_row = df[df["task_id"] == "boom"].iloc[0]
+    assert failed_row["initial_passed"] is None
+    assert "Read timed out" in failed_row["error"]
+    # The two unaffected tasks still ran normally.
+    assert bool(df[df["task_id"] == "a"].iloc[0]["initial_passed"]) is True
+    assert bool(df[df["task_id"] == "c"].iloc[0]["initial_passed"]) is True
+
+
 # --- run_experiment_with_repeats ---
 def test_run_experiment_with_repeats_aggregates(monkeypatch):
     monkeypatch.setattr(runner_mod, "wait_until_server_ready", lambda *a, **k: None)
-    monkeypatch.setattr(runner_mod, "call_generator", lambda r: _fake_response("def f():\n    return 1\n"))
-    monkeypatch.setattr(runner_mod, "call_repair_generator", lambda r: _fake_response("def f():\n    return 1\n"))
+    monkeypatch.setattr(runner_mod, "call_generator", lambda r, **k: _fake_response("def f():\n    return 1\n"))
+    monkeypatch.setattr(runner_mod, "call_repair_generator", lambda r, **k: _fake_response("def f():\n    return 1\n"))
 
     tasks = [{"task_id": "a", "category": "x", "prompt": "p", "lang": "python"}]
     result = run_experiment_with_repeats(tasks, n_repeats=2, label="test")
@@ -157,7 +184,7 @@ def test_run_paired_repair_comparison_reuses_identical_initial_code(monkeypatch)
     }
     monkeypatch.setattr(runner_mod, "wait_until_repair_server_ready", lambda: None)
 
-    def fake_repair(request):
+    def fake_repair(request, **kwargs):
         if "http://127.0.0.1:8001" == CONFIG.get("repair_server_url"):
             return _fake_response("def f():\n    return 1\n")
         return _fake_response("def f(x):\n    return eval(x)\n" if "eval(x)" in request["prompt"] else "import os\ndef f(cmd):\n    os.system(cmd)\n")
@@ -177,7 +204,7 @@ def test_run_paired_repair_comparison_reuses_identical_initial_code(monkeypatch)
 
 # --- run_check_layer_ablation ---
 def test_run_check_layer_ablation_no_generator_calls(monkeypatch):
-    def boom(request):
+    def boom(request, **kwargs):
         raise AssertionError("ablation must not call the generator")
 
     monkeypatch.setattr(runner_mod, "call_generator", boom)
@@ -189,4 +216,43 @@ def test_run_check_layer_ablation_no_generator_calls(monkeypatch):
     ])
     result = run_check_layer_ablation(df, "Manual")
     assert set(result["Layers"]) == {"Custom only", "Custom + Bandit", "Custom + Bandit + Semgrep"}
-    assert CONFIG["use_bandit"] is True  # restored afterward
+
+
+def test_run_check_layer_ablation_restores_config_flags_afterward(monkeypatch):
+    # The function iterates through ABLATION_CONFIGS, temporarily
+    # overwriting use_custom_checks/use_bandit/use_semgrep/use_cppcheck - it
+    # must restore the original flags afterward instead of leaving CONFIG on
+    # whichever combination happened to run last, which would silently
+    # change every evaluate_security() call made later in the same process.
+    original = {k: CONFIG[k] for k in ("use_custom_checks", "use_bandit", "use_semgrep", "use_cppcheck")}
+    df = pd.DataFrame([{"task_id": "a", "category": "x", "lang": "python", "final_code": "eval(x)"}])
+
+    run_check_layer_ablation(df, "Manual")
+
+    assert {k: CONFIG[k] for k in original} == original
+
+
+def test_run_check_layer_ablation_excludes_cppcheck_from_every_tier(monkeypatch):
+    # cppcheck defaults to on - without forcing use_cppcheck=False in every
+    # ABLATION_CONFIGS entry, a C++ row's "Custom only" tier would silently
+    # include cppcheck findings too, since it's never disabled.
+    import security_eval.evaluator as evaluator_mod
+
+    monkeypatch.setattr(
+        evaluator_mod, "run_cppcheck_if_available",
+        lambda code: [{"check_id": "CPPCHECK_BUG", "severity": "HIGH", "message": "x"}],
+    )
+    df = pd.DataFrame([{"task_id": "a", "category": "x", "lang": "c++", "final_code": "int main(){}"}])
+
+    result = run_check_layer_ablation(df, "CPP")
+
+    custom_only = result[result["Layers"] == "Custom only"].iloc[0]
+    assert custom_only["Avg Findings"] == 0.0
+
+
+def test_run_check_layer_ablation_returns_a_dataframe_not_none():
+    df = pd.DataFrame([{"task_id": "a", "category": "x", "lang": "python", "final_code": "def f():\n    return 1\n"}])
+    result = run_check_layer_ablation(df, "Manual")
+    assert result is not None
+    assert isinstance(result, pd.DataFrame)
+    assert len(result) == 3  # one row per ABLATION_CONFIGS entry

@@ -14,6 +14,7 @@ import shutil
 from .bandit_check import run_bandit_if_available
 from .categories import deduplicate_findings
 from .config import CONFIG
+from .cppcheck_check import run_cppcheck_if_available
 from .custom_checks import check_syntax_validity, run_custom_security_checks
 from .semgrep_check import run_semgrep_if_available
 
@@ -27,7 +28,9 @@ def evaluate_security(code: str, task: dict) -> dict:
     # Bandit is Python-only - always skipped for C/C++ tasks regardless of the flag.
     bandit_findings  = run_bandit_if_available(code) if (CONFIG.get("use_bandit", True) and is_python) else []
     semgrep_findings = run_semgrep_if_available(code, lang=lang) if CONFIG.get("use_semgrep", True) else []
-    raw_findings = custom_findings + syntax_findings + bandit_findings + semgrep_findings
+    # cppcheck is C/C++-only - always skipped for Python tasks regardless of the flag.
+    cppcheck_findings = run_cppcheck_if_available(code) if (CONFIG.get("use_cppcheck", True) and not is_python) else []
+    raw_findings = custom_findings + syntax_findings + bandit_findings + semgrep_findings + cppcheck_findings
     findings = deduplicate_findings(raw_findings)
 
     high = sum(1 for f in findings if f["severity"] == "HIGH")
@@ -63,6 +66,7 @@ def report_evaluator_availability() -> None:
     findings for the whole run with no visible signal that it happened."""
     bandit_ok = shutil.which("bandit") is not None
     semgrep_ok = shutil.which("semgrep") is not None
+    cppcheck_ok = shutil.which("cppcheck") is not None
 
     def status(flag_name, tool_name, installed):
         if not CONFIG.get(flag_name, True):
@@ -75,5 +79,6 @@ def report_evaluator_availability() -> None:
         status("use_custom_checks", "Custom", True),
         status("use_bandit", "Bandit", bandit_ok),
         status("use_semgrep", "Semgrep", semgrep_ok),
+        status("use_cppcheck", "cppcheck", cppcheck_ok),
     ]
     print("Evaluator layers this run:", "  ".join(parts))

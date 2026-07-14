@@ -31,7 +31,12 @@ def test_select_remediation_example_picks_most_severe():
 
 
 def test_select_remediation_example_none_when_no_match():
-    assert select_remediation_example([{"check_id": "CUSTOM_OS_SYSTEM", "severity": "HIGH"}]) == ""
+    assert select_remediation_example([{"check_id": "CUSTOM_C_GETS", "severity": "HIGH"}]) == ""
+
+
+def test_select_remediation_example_shell_true_and_os_system():
+    assert "shell=False" in select_remediation_example([{"check_id": "CUSTOM_SHELL_TRUE", "severity": "HIGH"}])
+    assert "shell=False" in select_remediation_example([{"check_id": "CUSTOM_OS_SYSTEM", "severity": "HIGH"}])
 
 
 def test_hard_instructions_eval_pickle_sql_open_redirect():

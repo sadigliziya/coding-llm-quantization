@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import pytest
 
+import security_eval.agent.runner as agent_runner_mod
 import security_eval.evaluator as evaluator_mod
-import security_eval.runner as runner_mod
+import security_eval.iterative.runner as runner_mod
 from security_eval.client import use_server
 from security_eval.contract import Request, Response
+from security_eval.iterative.runner import run_security_experiment
 from security_eval.mock_server import MockInferenceServer
-from security_eval.runner import run_security_experiment
 
 
 @pytest.fixture(autouse=True)
@@ -61,10 +62,16 @@ def test_use_server_routes_broken_mode_to_unparseable():
 def test_use_server_restores_original_functions_afterward():
     original_gen = runner_mod.call_generator
     original_repair = runner_mod.call_repair_generator
+    original_agent_gen = agent_runner_mod.call_generator
     with use_server(MockInferenceServer(mode="safe")):
         assert runner_mod.call_generator is not original_gen
+        # use_server() patches BOTH iterative.runner and agent.runner - a real
+        # gap after runner.py was split into the two, since the two flows
+        # live in separate modules that each import their own call_generator.
+        assert agent_runner_mod.call_generator is not original_agent_gen
     assert runner_mod.call_generator is original_gen
     assert runner_mod.call_repair_generator is original_repair
+    assert agent_runner_mod.call_generator is original_agent_gen
 
 
 def test_use_server_restores_even_on_exception():

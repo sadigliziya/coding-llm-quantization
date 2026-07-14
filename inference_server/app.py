@@ -110,7 +110,10 @@ def create_app(config: ModelConfig) -> FastAPI:
             # conversation (and, later, any agent loop that grows it).
             async with get_generation_lock():
                 conversation, performance = await run_in_threadpool(
-                    runner.generate, req.prompt, req.generation_params
+                    runner.generate,
+                    req.prompt,
+                    req.generation_params,
+                    req.system_prompt,
                 )
         except Exception:
             # Genuine server-side failure (e.g. CUDA OOM). Log full detail

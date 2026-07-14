@@ -6,7 +6,7 @@ text encoding is cp1252 rather than UTF-8:
 1. A dry run against the real CyberNative dataset: writing a C++ sample
    containing a CJK character to a NamedTemporaryFile without an explicit
    encoding crashed with UnicodeEncodeError.
-2. Running security_eval/demo_client.py against a live server: Bandit wrote a
+2. Running security_eval/iterative/demo_client.py against a live server: Bandit wrote a
    byte to its own stdout/stderr that isn't valid cp1252, crashing the
    subprocess.run() reader thread with UnicodeDecodeError (silently, since
    Popen.communicate()'s background reader thread doesn't propagate the
