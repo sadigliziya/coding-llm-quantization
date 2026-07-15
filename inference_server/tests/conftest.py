@@ -131,6 +131,10 @@ def _running_server(log_path: Path, tools: list[str] | None = None):
         "--dtype", DTYPE,
         "--host", "127.0.0.1",
         "--port", str(port),
+        # The suite asserts the HTTP contract, not the on-disk dumps; disable
+        # dumping so test runs don't litter inference_server/dumps. Dumping is
+        # covered directly in test_dump.py.
+        "--no-dump",
     ]
     if tools:
         cmd += ["--tools", *tools]

@@ -53,39 +53,68 @@ server_alive() {
     [ -n "$state" ] && [ "${state:0:1}" != "Z" ]
 }
 
-# Run the demo in the background and watch the load alongside it. The model
+# Wait for the server to be ready before running any experiment. The model
 # loads in a background thread inside the server, so a load failure leaves the
-# process up with /health stuck on "loading" — the client would then wait out
-# its whole readiness timeout. Catch the failure early instead: the loader logs
-# "Model failed to load" on any load exception, and a hard crash kills the
-# process. Either way we stop now and surface the log rather than hanging.
-python inference_server/demo/agent_demo_client.py &
-demo_pid=$!
+# process up with /health stuck on "loading" — a naive wait would then hang for
+# the whole timeout. Catch the failure early instead: the loader logs "Model
+# failed to load" on any load exception, and a hard crash kills the process.
+# Either way we stop now and surface the log rather than hanging.
+BASE_URL="http://${INFERENCE_SERVER_HOST:-127.0.0.1}:${INFERENCE_SERVER_PORT:-8000}"
+READY_TIMEOUT="${INFERENCE_SERVER_READY_TIMEOUT:-600}"
 
+echo "Waiting for the inference server to become ready at $BASE_URL ..."
+ready=0
 load_failed=0
-while kill -0 "$demo_pid" 2>/dev/null; do
+deadline=$(( $(date +%s) + READY_TIMEOUT ))
+while [ "$(date +%s)" -lt "$deadline" ]; do
+    # Bail out early on a crashed or failed load instead of waiting out the timeout.
     if grep -q "Model failed to load" "$LOG_FILE" 2>/dev/null || ! server_alive; then
         load_failed=1
-        kill "$demo_pid" 2>/dev/null
+        break
+    fi
+    if curl -sf "$BASE_URL/health" 2>/dev/null | grep -q '"status"[[:space:]]*:[[:space:]]*"ready"'; then
+        ready=1
         break
     fi
     sleep 2
 done
 
-wait "$demo_pid"
-demo_rc=$?
-
-if [ "$load_failed" -eq 1 ]; then
-    echo "ERROR: the inference server failed to load '$MODEL_ID' (see the log below)."
-    demo_rc=1
-fi
-# On any failure — early load error, or the client's own timeout because the
-# load merely took too long — show the tail so the notebook cell has a hint
-# instead of a bare timeout. The full log stays at $LOG_FILE.
-if [ "$demo_rc" -ne 0 ]; then
+if [ "$ready" -ne 1 ]; then
+    if [ "$load_failed" -eq 1 ]; then
+        echo "ERROR: the inference server failed to load '$MODEL_ID' (see the log below)."
+    else
+        echo "ERROR: the inference server did not become ready within ${READY_TIMEOUT}s (see the log below)."
+    fi
     echo "--- last 80 lines of $LOG_FILE ---"
     tail -n 80 "$LOG_FILE"
+    kill "$pid_server" 2>/dev/null
+    exit 1
 fi
 
+echo "Model ready at $BASE_URL — starting experiments."
+
+# ---------------------------------------------------------------------------
+# EXPERIMENTS HERE
+#
+# The server is up and ready at $BASE_URL. Add the commands that run your
+# experiments against it below. Each experiment should talk to the server over
+# HTTP (POST $BASE_URL/generate) — see inference_server/demo/agent_demo_client.py
+# for a reference client.
+#
+# Keep track of the exit status if you want the script (and the Kaggle cell) to
+# fail when an experiment fails, e.g.:
+#
+#   python experiments/my_experiment.py --base-url "$BASE_URL"
+#   experiment_rc=$?
+#   
+#   Also handle the dependency installation here 
+# TODO: add your experiment scripts here.
+experiment_rc=0
+
+# ---------------------------------------------------------------------------
+
+# Clean up: stop the server now that the experiments are done.
+echo "Experiments finished — shutting down the inference server."
 kill "$pid_server" 2>/dev/null
-exit "$demo_rc"
+wait "$pid_server" 2>/dev/null
+exit "$experiment_rc"

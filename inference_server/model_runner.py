@@ -10,6 +10,7 @@ import json
 import logging
 import re
 import time
+from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional, Tuple
 
 import torch
@@ -23,6 +24,23 @@ from .schemas import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class _TurnResult:
+    """Result of a single ``_generate_once`` call — one turn of the agent loop.
+
+    Carries the per-turn measurements the aggregate ``performance`` dict is built
+    from, so the loop stays readable and every new metric has one obvious home.
+    """
+
+    text: str
+    input_tokens: int  # prompt tokens fed to this generation (the prefill size)
+    output_tokens: int  # newly generated tokens this turn
+    elapsed_s: float
+    # True when this turn stopped because it hit max_new_tokens rather than
+    # emitting an end-of-sequence token — i.e. the output was truncated.
+    hit_token_budget: bool
 
 
 class ModelRunner:
@@ -166,21 +184,26 @@ class ModelRunner:
         if system_prompt is not None:
             messages.append({"role": "system", "content": system_prompt})
         messages.append({"role": "user", "content": prompt})
-        total_time = 0.0
-        total_tokens = 0
-        model_calls = 0
+
+        # Peak-memory tracking spans the whole request (all agent-loop turns), so
+        # reset the CUDA peak counters once here and read the high-water mark
+        # after the loop. On CPU this is a no-op.
+        _reset_peak_gpu_memory()
+
+        # Per-turn measurements; the aggregate metrics below are derived from
+        # these so an agent run remains inspectable turn by turn.
+        turns: List[_TurnResult] = []
         tool_calls_made = 0
+        forced_final_answer = False
 
         for _ in range(self.config.max_tool_iterations + 1):
-            text, n_new, elapsed = self._generate_once(messages, params, tools_schema)
-            total_time += elapsed
-            total_tokens += n_new
-            model_calls += 1
+            turn = self._generate_once(messages, params, tools_schema)
+            turns.append(turn)
 
             # Parsing only makes sense when tools exist; otherwise a reply that
             # happens to contain a <tool_call>-looking string is just text.
             content, calls = (
-                self._parse_tool_output(text) if self._tools else (text, [])
+                self._parse_tool_output(turn.text) if self._tools else (turn.text, [])
             )
 
             if not calls:
@@ -208,30 +231,60 @@ class ModelRunner:
             # turn with tools withheld so the model has to commit to an answer.
             logger.warning("Agent hit max_tool_iterations=%d; forcing a final answer",
                            self.config.max_tool_iterations)
-            text, n_new, elapsed = self._generate_once(messages, params, None)
-            total_time += elapsed
-            total_tokens += n_new
-            model_calls += 1
-            messages.append({"role": "assistant", "content": text})
+            turn = self._generate_once(messages, params, None)
+            turns.append(turn)
+            messages.append({"role": "assistant", "content": turn.text})
+            forced_final_answer = True
+
+        total_time = sum(t.elapsed_s for t in turns)
+        total_output_tokens = sum(t.output_tokens for t in turns)
+        total_input_tokens = sum(t.input_tokens for t in turns)
 
         performance = {
             "total_generation_time_s": total_time,
-            "output_tokens": total_tokens,
-            "tokens_per_second": (total_tokens / total_time) if total_time > 0 else 0.0,
+            "output_tokens": total_output_tokens,
+            "tokens_per_second": (total_output_tokens / total_time) if total_time > 0 else 0.0,
+            # Prefill accounting. input_tokens is the first turn's prompt (the
+            # user/system request); total_input_tokens sums every turn's prompt,
+            # which grows each agent round as tool output is appended.
+            "input_tokens": turns[0].input_tokens if turns else 0,
+            "total_input_tokens": total_input_tokens,
             # Agent-loop metrics: how many model generations ran and how many
             # tool invocations happened. Both are 1/0 for a plain no-tools call.
-            "model_calls": model_calls,
+            "model_calls": len(turns),
             "tool_calls": tool_calls_made,
-            # Future metrics (time_to_first_token_s, peak_gpu_memory_mb, ...)
-            # are added to this dict without changing the response contract.
+            # True when the loop exhausted max_tool_iterations and a final answer
+            # had to be forced (tools withheld) rather than the model stopping on
+            # its own — a sign the agent didn't converge.
+            "forced_final_answer": forced_final_answer,
+            # Whether the final answer was cut off at max_new_tokens rather than
+            # ending on an EOS token — flags truncated outputs when reading them.
+            "final_answer_truncated": turns[-1].hit_token_budget if turns else False,
+            # Peak CUDA memory (MB) over the whole request, summed across visible
+            # GPUs; 0.0 on CPU. The headline number for comparing the memory cost
+            # of quantization / pruning / device-map configurations.
+            "peak_gpu_memory_mb": _peak_gpu_memory_mb(),
+            # Per-turn breakdown so an agent run can be analysed turn by turn.
+            "per_call": [
+                {
+                    "input_tokens": t.input_tokens,
+                    "output_tokens": t.output_tokens,
+                    "time_s": t.elapsed_s,
+                    "hit_token_budget": t.hit_token_budget,
+                }
+                for t in turns
+            ],
+            # Deferred metric — time_to_first_token_s needs a streaming generate
+            # (TextIteratorStreamer + a worker thread); the current path decodes
+            # the whole output at once, so TTFT isn't observable here yet.
         }
         return messages, performance
 
     def _generate_once(
         self, messages: List[Dict], params: GenerationParams, tools_schema
-    ) -> Tuple[str, int, float]:
-        """Run one model generation over ``messages`` and return
-        (decoded_text, new_token_count, elapsed_seconds).
+    ) -> _TurnResult:
+        """Run one model generation over ``messages`` and return a
+        :class:`_TurnResult` (decoded text plus this turn's measurements).
 
         This is the single-turn primitive the agent loop calls repeatedly.
         """
@@ -268,11 +321,22 @@ class ModelRunner:
         elapsed = time.perf_counter() - start
 
         # Only decode the newly generated tokens, not the prompt.
-        prompt_len = inputs["input_ids"].shape[-1]
+        prompt_len = int(inputs["input_ids"].shape[-1])
         new_token_ids = output_ids[0][prompt_len:]
         n_new = int(new_token_ids.shape[-1])
         text = self._tokenizer.decode(new_token_ids, skip_special_tokens=True)
-        return text, n_new, elapsed
+        # If the model emitted exactly its token budget it almost certainly ran
+        # out of room rather than stopping on EOS, so treat the output as
+        # truncated. (An exact-fit natural stop is possible but vanishingly rare
+        # and harmless to flag.)
+        hit_token_budget = n_new >= params.max_new_tokens
+        return _TurnResult(
+            text=text,
+            input_tokens=prompt_len,
+            output_tokens=n_new,
+            elapsed_s=elapsed,
+            hit_token_budget=hit_token_budget,
+        )
 
     def _build_gen_kwargs(self, params: GenerationParams) -> Dict:
         """Translate the request's GenerationParams into generate() kwargs."""
@@ -316,6 +380,32 @@ class ModelRunner:
             logger.exception("Tool '%s' raised", name)
             return f"Error: tool '{name}' failed: {exc}"
         return result if isinstance(result, str) else str(result)
+
+
+def _reset_peak_gpu_memory() -> None:
+    """Reset CUDA peak-memory counters on every visible GPU (no-op on CPU).
+
+    Called at the start of each request so ``_peak_gpu_memory_mb`` reports the
+    high-water mark for *that request* rather than the process lifetime.
+    """
+    if not torch.cuda.is_available():
+        return
+    for i in range(torch.cuda.device_count()):
+        torch.cuda.reset_peak_memory_stats(i)
+
+
+def _peak_gpu_memory_mb() -> float:
+    """Peak CUDA memory in MB since the last reset, summed across visible GPUs.
+
+    Returns 0.0 on CPU. The sum (not the max) is used so a model sharded across
+    several GPUs via ``device_map=auto`` reports its full footprint.
+    """
+    if not torch.cuda.is_available():
+        return 0.0
+    peak_bytes = sum(
+        torch.cuda.max_memory_allocated(i) for i in range(torch.cuda.device_count())
+    )
+    return peak_bytes / (1024 * 1024)
 
 
 def build_placement(
