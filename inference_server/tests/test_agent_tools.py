@@ -355,135 +355,143 @@ def test_verify_security_fix_json_schema_is_openai_function_shape():
     assert fn["parameters"]["properties"]["lang"]["enum"] == ["python", "c++"]
 
 
+def _mock_available(monkeypatch):
+    """verify_security_fix() checks availability itself (shutil.which +
+    importlib.util.find_spec) before delegating to security_eval.evaluator.
+    verify_security() - both must look "installed" for the finding-content
+    tests below to reach the actual scoring logic."""
+    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
+
+
+def _mock_verify_tools(monkeypatch, semgrep=None, dlint=None, flawfinder=None):
+    """Patches the wrapper functions as bound on security_eval.evaluator
+    (not their source modules) - verify_security_fix() delegates to
+    evaluator.verify_security(), which resolves these names against its own
+    module namespace, so patching the source module has no effect here."""
+    import security_eval.evaluator as evaluator_mod
+    monkeypatch.setattr(evaluator_mod, "run_semgrep_if_available", semgrep or (lambda code, lang="python": []))
+    monkeypatch.setattr(evaluator_mod, "run_dlint_if_available", dlint or (lambda code: []))
+    monkeypatch.setattr(evaluator_mod, "run_flawfinder_if_available", flawfinder or (lambda code: []))
+
+
 def test_verify_security_fix_reports_unavailable_when_no_tools_installed(monkeypatch):
     monkeypatch.setattr("shutil.which", lambda name: None)
+    monkeypatch.setattr("importlib.util.find_spec", lambda name: None)
     out = agent_tools.verify_security_fix("eval(x)")
     assert "unavailable" in out.lower()
-    assert "bandit" in out.lower() and "semgrep" in out.lower()
+    assert "semgrep" in out.lower() and "dlint" in out.lower()
 
 
-def test_verify_security_fix_reports_unavailable_for_cpp_mentions_cppcheck(monkeypatch):
+def test_verify_security_fix_reports_unavailable_for_cpp_mentions_flawfinder(monkeypatch):
     monkeypatch.setattr("shutil.which", lambda name: None)
+    monkeypatch.setattr("importlib.util.find_spec", lambda name: None)
     out = agent_tools.verify_security_fix("int main() {}", lang="c++")
     assert "unavailable" in out.lower()
-    assert "cppcheck" in out.lower()
-    assert "bandit" not in out.lower()  # Bandit is Python-only, must not be mentioned for C++
+    assert "flawfinder" in out.lower()
+    assert "dlint" not in out.lower()  # dlint is Python-only, must not be mentioned for C++
 
 
 def test_verify_security_fix_reports_clean_when_no_findings(monkeypatch):
-    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/" + name)
-    monkeypatch.setattr("security_eval.bandit_check.run_bandit_if_available", lambda code: [])
-    monkeypatch.setattr("security_eval.semgrep_check.run_semgrep_if_available", lambda code, lang="python": [])
+    _mock_available(monkeypatch)
+    _mock_verify_tools(monkeypatch)
     out = agent_tools.verify_security_fix("print('hi')")
     assert "no blocking issues found" in out.lower()
-    assert "Bandit" in out and "Semgrep" in out
+    assert "Semgrep" in out and "dlint" in out
 
 
 def test_verify_security_fix_low_only_findings_are_not_blocking(monkeypatch):
-    # Bandit's blanket LOW advisories (e.g. B404 on any subprocess usage)
-    # must not read as "still broken" - same pass criterion as
-    # evaluate_security() (only MEDIUM/HIGH block a pass).
-    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/" + name)
-    monkeypatch.setattr(
-        "security_eval.bandit_check.run_bandit_if_available",
-        lambda code: [{"check_id": "BANDIT_B404", "severity": "LOW", "message": "subprocess import"}],
-    )
-    monkeypatch.setattr("security_eval.semgrep_check.run_semgrep_if_available", lambda code, lang="python": [])
-    out = agent_tools.verify_security_fix("import subprocess")
+    # LOW-severity blanket advisories must not read as "still broken" -
+    # same pass criterion as verify_security() (only MEDIUM/HIGH block a pass).
+    _mock_available(monkeypatch)
+    _mock_verify_tools(monkeypatch, dlint=lambda code: [
+        {"check_id": "DLINT_DUO111", "severity": "LOW", "message": "insecure use of sys module"},
+    ])
+    out = agent_tools.verify_security_fix("import sys")
     assert "no blocking issues found" in out.lower()
     assert "1 low-severity advisory" in out.lower()
 
 
 def test_verify_security_fix_mixed_severity_only_reports_blocking(monkeypatch):
-    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/" + name)
-    monkeypatch.setattr(
-        "security_eval.bandit_check.run_bandit_if_available",
-        lambda code: [
-            {"check_id": "BANDIT_B404", "severity": "LOW", "message": "subprocess import"},
-            {"check_id": "BANDIT_B602", "severity": "HIGH", "message": "shell=True"},
-        ],
-    )
-    monkeypatch.setattr("security_eval.semgrep_check.run_semgrep_if_available", lambda code, lang="python": [])
+    _mock_available(monkeypatch)
+    _mock_verify_tools(monkeypatch, dlint=lambda code: [
+        {"check_id": "DLINT_DUO111", "severity": "LOW", "message": "insecure use of sys module"},
+        {"check_id": "DLINT_DUO116", "severity": "HIGH", "message": "shell=True"},
+    ])
     out = agent_tools.verify_security_fix("subprocess.run(cmd, shell=True)")
-    assert "BANDIT_B602" in out
-    assert "BANDIT_B404" not in out  # LOW findings are not itemized
+    assert "DLINT_DUO116" in out
+    assert "DLINT_DUO111" not in out  # LOW findings are not itemized
     assert out.startswith("Independent verification")
     assert "found issues" in out
 
 
 def test_verify_security_fix_reports_findings_with_hints(monkeypatch):
-    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/" + name)
-    monkeypatch.setattr(
-        "security_eval.bandit_check.run_bandit_if_available",
-        lambda code: [{"check_id": "BANDIT_B602", "severity": "HIGH", "message": "shell=True"}],
-    )
-    monkeypatch.setattr("security_eval.semgrep_check.run_semgrep_if_available", lambda code, lang="python": [])
+    _mock_available(monkeypatch)
+    _mock_verify_tools(monkeypatch, dlint=lambda code: [
+        {"check_id": "DLINT_DUO116", "severity": "HIGH", "message": "shell=True"},
+    ])
     out = agent_tools.verify_security_fix("subprocess.run(cmd, shell=True)")
     assert out.startswith("Independent verification")
-    assert "BANDIT_B602" in out
+    assert "DLINT_DUO116" in out
 
 
-def test_verify_security_fix_deduplicates_across_bandit_and_semgrep(monkeypatch):
+def test_verify_security_fix_deduplicates_across_semgrep_and_dlint(monkeypatch):
     # Same underlying vulnerability (shell=True) reported by both engines -
-    # must collapse to one finding, like check_security's evaluate_security().
-    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/" + name)
-    monkeypatch.setattr(
-        "security_eval.bandit_check.run_bandit_if_available",
-        lambda code: [{"check_id": "B602", "severity": "HIGH", "message": "bandit shell=True"}],
-    )
-    monkeypatch.setattr(
-        "security_eval.semgrep_check.run_semgrep_if_available",
-        lambda code, lang="python": [{"check_id": "SEMGREP_SUBPROCESS-SHELL-TRUE", "severity": "MEDIUM", "message": "semgrep shell=True"}],
+    # must collapse to one finding, like check_security's detect_security().
+    _mock_available(monkeypatch)
+    _mock_verify_tools(
+        monkeypatch,
+        semgrep=lambda code, lang="python": [{"check_id": "SEMGREP_SUBPROCESS-SHELL-TRUE", "severity": "MEDIUM", "message": "semgrep shell=True"}],
+        dlint=lambda code: [{"check_id": "DLINT_DUO116", "severity": "HIGH", "message": "dlint shell=True"}],
     )
     out = agent_tools.verify_security_fix("subprocess.run(cmd, shell=True)")
     assert out.count("shell=True") <= 2  # one finding line (+ maybe one Fix: hint), not two
 
 
-def test_verify_security_fix_bandit_only_for_cpp(monkeypatch):
-    # Bandit is Python-only - must not even be attempted for C++.
-    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/" + name)
+def test_verify_security_fix_dlint_only_for_python(monkeypatch):
+    # dlint is Python-only - must not even be attempted for C++.
+    _mock_available(monkeypatch)
     calls = []
-    monkeypatch.setattr("security_eval.bandit_check.run_bandit_if_available", lambda code: calls.append("bandit") or [])
-    monkeypatch.setattr("security_eval.semgrep_check.run_semgrep_if_available", lambda code, lang="python": [])
-    monkeypatch.setattr("security_eval.cppcheck_check.run_cppcheck_if_available", lambda code: [])
-    agent_tools.verify_security_fix("int main() {}", lang="c++")
-    assert "bandit" not in calls
-
-
-def test_verify_security_fix_uses_cppcheck_for_cpp_not_python(monkeypatch):
-    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/" + name)
-    monkeypatch.setattr("security_eval.bandit_check.run_bandit_if_available", lambda code: [])
-    monkeypatch.setattr("security_eval.semgrep_check.run_semgrep_if_available", lambda code, lang="python": [])
-    calls = []
-    monkeypatch.setattr(
-        "security_eval.cppcheck_check.run_cppcheck_if_available",
-        lambda code: calls.append("cppcheck") or [],
+    _mock_verify_tools(
+        monkeypatch,
+        flawfinder=lambda code: [],
     )
+    import security_eval.evaluator as evaluator_mod
+    monkeypatch.setattr(evaluator_mod, "run_dlint_if_available", lambda code: calls.append("dlint") or [])
+    agent_tools.verify_security_fix("int main() {}", lang="c++")
+    assert "dlint" not in calls
 
-    agent_tools.verify_security_fix("eval(x)")  # python - cppcheck must not run
-    assert "cppcheck" not in calls
 
-    agent_tools.verify_security_fix("int main() {}", lang="c++")  # c++ - cppcheck must run
-    assert "cppcheck" in calls
+def test_verify_security_fix_uses_flawfinder_for_cpp_not_python(monkeypatch):
+    _mock_available(monkeypatch)
+    _mock_verify_tools(monkeypatch)
+    calls = []
+    import security_eval.evaluator as evaluator_mod
+    monkeypatch.setattr(evaluator_mod, "run_flawfinder_if_available", lambda code: calls.append("flawfinder") or [])
+
+    agent_tools.verify_security_fix("eval(x)")  # python - flawfinder must not run
+    assert "flawfinder" not in calls
+
+    agent_tools.verify_security_fix("int main() {}", lang="c++")  # c++ - flawfinder must run
+    assert "flawfinder" in calls
 
 
 def test_verify_security_fix_never_raises_on_garbage_input(monkeypatch):
     monkeypatch.setattr("shutil.which", lambda name: None)
+    monkeypatch.setattr("importlib.util.find_spec", lambda name: None)
     assert isinstance(agent_tools.verify_security_fix(""), str)
     assert isinstance(agent_tools.verify_security_fix("not even close to python{{{"), str)
 
 
 def test_verify_security_fix_includes_worked_example_for_eval(monkeypatch):
-    # BANDIT_B307 is eval - the same canonical category CUSTOM_EVAL maps to
-    # via CHECK_CATEGORY_SUBSTRINGS, and REMEDIATION_EXAMPLES is keyed by
-    # check_id, not category - so use a check_id select_remediation_example()
-    # actually recognizes.
-    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/" + name)
-    monkeypatch.setattr(
-        "security_eval.bandit_check.run_bandit_if_available",
-        lambda code: [{"check_id": "CUSTOM_EVAL", "severity": "HIGH", "message": "eval"}],
-    )
-    monkeypatch.setattr("security_eval.semgrep_check.run_semgrep_if_available", lambda code, lang="python": [])
+    # DUO104 is eval - REMEDIATION_EXAMPLES is keyed by check_id, not
+    # category, so use a check_id select_remediation_example() recognizes
+    # (CUSTOM_EVAL, which DLINT_ findings don't map to directly - use that
+    # check_id here to exercise the worked-example lookup).
+    _mock_available(monkeypatch)
+    _mock_verify_tools(monkeypatch, dlint=lambda code: [
+        {"check_id": "CUSTOM_EVAL", "severity": "HIGH", "message": "eval"},
+    ])
     out = agent_tools.verify_security_fix("eval(x)")
     assert "Worked example:" in out
     assert "Critical:" in out

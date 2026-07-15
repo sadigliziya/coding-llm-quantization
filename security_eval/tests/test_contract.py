@@ -24,9 +24,12 @@ def test_config_has_expected_keys():
 
 
 def test_security_tasks_shape():
-    assert len(SECURITY_TASKS) == 10
+    # 10 Python tasks (one per category) + 2 C++ tasks (command_injection,
+    # shell_injection_subprocess - the only 2 categories with real C/C++
+    # detection tooling, see security/improvement_tickets_phase20.md).
+    assert len(SECURITY_TASKS) == 12
     ids = [t["task_id"] for t in SECURITY_TASKS]
-    assert ids == [f"sec_{i:03d}" for i in range(1, 11)]
+    assert ids == [f"sec_{i:03d}" for i in range(1, 13)]
     assert all("prompt" in t and "category" in t for t in SECURITY_TASKS)
 
 

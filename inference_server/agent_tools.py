@@ -229,19 +229,24 @@ def execute_cpp(code: str) -> str:
 
 
 def check_security(code: str, lang: str = "python") -> str:
-    """Check code for common security vulnerabilities without running it.
-    ``lang`` is ``"python"`` (default) or ``"c++"``. Uses only stdlib-based
-    checks, no Bandit/Semgrep (see verify_security_fix for those).
+    """Check code for common security vulnerabilities without running it -
+    the DETECT phase (Bandit + Custom Checks for Python, cppcheck + Custom
+    Checks for C/C++; see verify_security_fix for the independent VERIFY
+    phase). ``lang`` is ``"python"`` (default) or ``"c++"``.
 
     Each finding gets a "Fix:" hint; hard categories (eval, pickle,
     hardcoded secrets, weak randomness) also get a worked example and a
     "Critical:" instruction.
     """
-    from security_eval.custom_checks import check_syntax_validity, run_custom_security_checks
+    from security_eval.evaluator import detect_security
     from security_eval.remediation import collect_hard_instructions, get_remediation_hint, select_remediation_example
 
     lang = lang if lang in ("c", "c++", "cpp") else "python"
-    findings = run_custom_security_checks(code, lang) + check_syntax_validity(code, lang)
+    # Same pass criterion as detect_security()/verify_security(): only
+    # MEDIUM/HIGH block a pass. LOW findings (e.g. Bandit's B404 on any
+    # subprocess usage) are broad advisories, not confirmed issues.
+    findings = [f for f in detect_security(code, {"lang": lang})["details"]["findings"]
+                if f["severity"] in ("HIGH", "MEDIUM")]
     if not findings:
         return "No security issues found."
 
@@ -266,33 +271,33 @@ def check_security(code: str, lang: str = "python") -> str:
 
 
 def verify_security_fix(code: str, lang: str = "python") -> str:
-    """Independently verify a fix using Bandit + Semgrep (+ cppcheck for
-    C++) - deliberately not check_security's pattern-based checks, so a fix
-    can't pass just by evading the pattern that flagged it. ``lang`` is
-    ``"python"`` (default) or ``"c++"``; Bandit is Python-only, cppcheck is
-    C/C++-only.
+    """Independently verify a fix - the VERIFY phase (Semgrep + dlint for
+    Python, Semgrep + flawfinder for C/C++) - deliberately not
+    check_security's DETECT-phase tools, so a fix can't pass just by
+    evading the pattern that flagged it. ``lang`` is ``"python"`` (default)
+    or ``"c++"``.
 
-    Genuinely depends on these CLI tools being on PATH; if none are
+    Genuinely depends on these tools being installed; if none are
     available, returns an honest "unavailable" notice instead of a silent
-    "clean". Only MEDIUM/HIGH findings count as issues - Bandit's LOW
-    findings are blanket advisories, reported as a count only.
+    "clean". Only MEDIUM/HIGH findings count as issues - LOW findings are
+    blanket advisories, reported as a count only.
     """
+    import importlib.util
     import shutil
 
-    from security_eval.bandit_check import run_bandit_if_available
-    from security_eval.categories import deduplicate_findings
-    from security_eval.cppcheck_check import run_cppcheck_if_available
+    from security_eval.evaluator import verify_security
     from security_eval.remediation import collect_hard_instructions, get_remediation_hint, select_remediation_example
-    from security_eval.semgrep_check import run_semgrep_if_available
 
     lang = lang if lang in ("c", "c++", "cpp") else "python"
     is_python = lang == "python"
-    bandit_ok = is_python and shutil.which("bandit") is not None
     semgrep_ok = shutil.which("semgrep") is not None
-    cppcheck_ok = (not is_python) and shutil.which("cppcheck") is not None
+    dlint_ok = is_python and (
+        importlib.util.find_spec("flake8") is not None and importlib.util.find_spec("dlint") is not None
+    )
+    flawfinder_ok = (not is_python) and importlib.util.find_spec("flawfinder") is not None
 
-    if not bandit_ok and not semgrep_ok and not cppcheck_ok:
-        applicable_tools = "Bandit/Semgrep" if is_python else "Semgrep/cppcheck"
+    if not semgrep_ok and not dlint_ok and not flawfinder_ok:
+        applicable_tools = "Semgrep/dlint" if is_python else "Semgrep/flawfinder"
         return (
             f"Independent verification unavailable: none of {applicable_tools} "
             "is installed on this server. This is not a security verdict - "
@@ -301,23 +306,17 @@ def verify_security_fix(code: str, lang: str = "python") -> str:
             "check_security's Custom Checks instead."
         )
 
-    findings: List[dict] = []
-    if bandit_ok:
-        findings += run_bandit_if_available(code)
-    if semgrep_ok:
-        findings += run_semgrep_if_available(code, lang)
-    if cppcheck_ok:
-        findings += run_cppcheck_if_available(code)
-    findings = deduplicate_findings(findings)
+    findings = verify_security(code, {"lang": lang})["details"]["findings"]
 
-    # Same pass criterion as evaluate_security(): only MEDIUM/HIGH block a
-    # pass. LOW findings (e.g. Bandit's B404 on any subprocess usage) are
-    # broad advisories, not confirmed issues.
+    # Same pass criterion as detect_security()/verify_security(): only
+    # MEDIUM/HIGH block a pass. LOW findings (e.g. Bandit-style blanket
+    # advisories) are broad, not confirmed issues.
     blocking = [f for f in findings if f["severity"] in ("HIGH", "MEDIUM")]
     advisory_count = len(findings) - len(blocking)
 
+    tool_name = "dlint" if is_python else "flawfinder"
     tools_used = " + ".join(
-        name for name, ok in (("Bandit", bandit_ok), ("Semgrep", semgrep_ok), ("cppcheck", cppcheck_ok)) if ok
+        name for name, ok in (("Semgrep", semgrep_ok), (tool_name, dlint_ok or flawfinder_ok)) if ok
     )
     if not blocking:
         output = f"Independent verification ({tools_used}): no blocking issues found."
@@ -446,13 +445,14 @@ AVAILABLE_TOOLS: Dict[str, Tool] = {
     "verify_security_fix": Tool(
         name="verify_security_fix",
         description=(
-            "Independently verify a security fix using Bandit and Semgrep - "
-            "deliberately different tools than check_security, so a fix "
-            "cannot pass just by evading check_security's own pattern match. "
-            "Use this AFTER fixing issues check_security reported, on your "
-            "corrected code (not instead of check_security, and not on "
-            "unchanged code). Returns 'no issues found', a list of findings, "
-            "or an honest notice if neither Bandit nor Semgrep is installed "
+            "Independently verify a security fix using Semgrep plus dlint "
+            "(Python) or flawfinder (C/C++) - deliberately different tools "
+            "than check_security's Bandit/cppcheck, so a fix cannot pass "
+            "just by evading check_security's own pattern match. Use this "
+            "AFTER fixing issues check_security reported, on your corrected "
+            "code (not instead of check_security, and not on unchanged "
+            "code). Returns 'no issues found', a list of findings, or an "
+            "honest notice if none of these verification tools is installed "
             "on this server."
         ),
         parameters={

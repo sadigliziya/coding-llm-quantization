@@ -32,31 +32,20 @@ def is_better(candidate: dict, current_best: dict) -> bool:
     return False
 
 
-def run_single_security_task(task: dict) -> dict:
-    sep = "=" * 60
-    print(f"\n{sep}")
-    print(f"Task: {task['task_id']}  |  Category: {task['category']}")
-    print(sep)
-
-    # Initial generation
-    initial_request  = build_request(task["prompt"])
-    # This loop's own generate -> check -> repair logic assumes a plain,
-    # tool-free server (extract_code() has no idea what a <tool_call> block
-    # is) - expected_tools=[] fails fast instead of silently treating raw
-    # tool-call text as "generated code" if the server was left running
-    # with --tools from an earlier agent test.
-    initial_response = call_generator(initial_request, expected_tools=[])
-    initial_code     = trim_repetition(extract_code(initial_response))
-    initial_result   = detect_security(initial_code, task)
-    initial_latency  = initial_response["performance"]["latency_seconds"]
-
-    print("\n[INITIAL CODE]")
-    print(initial_code)
-    print(f"\n[INITIAL]  passed={initial_result['passed']}  "
-          f"findings={initial_result['num_findings']}  "
-          f"score={initial_result['score']}")
-    print(f"  {initial_result['feedback']}")
-
+def _run_repair_loop(task: dict, initial_code: str, initial_result: dict, initial_latency,
+                      benchmark_mode: str) -> dict:
+    """Shared repair loop + result-dict assembly for run_single_security_task()
+    (Mode A: initial_code comes from a fresh model generation) and
+    run_repair_from_initial_code() (Mode B: initial_code is handed in
+    directly, e.g. a dataset's known-vulnerable "rejected" solution) - the
+    only difference between the two callers is where initial_code comes
+    from; everything from the repair loop onward must be identical so both
+    modes are scored the same way. benchmark_mode is a caller-supplied label
+    ("manual_generation_comparison"/"dataset_repair_comparison"), not
+    inferred from task fields, since the SAME dataset_sample_to_task() shape
+    is used by both run_single_security_task() (dataset benchmark, Mode A -
+    generates from the dataset's question) and run_repair_from_initial_code()
+    (Mode B - repairs the dataset's already-vulnerable code directly)."""
     # Repair loop with best-candidate tracking. Every candidate (including
     # the initial code, used as the loop's starting baseline) is scored with
     # verify_security() - not detect_security() - so is_better() compares
@@ -136,12 +125,30 @@ def run_single_security_task(task: dict) -> dict:
           f"score={final_result['score']}  "
           f"repair_attempts={repair_attempts}")
 
+    # model_calls_total: 1 initial generation (Mode A only - initial_latency
+    # is None for Mode B, which never generates) + one call per repair
+    # attempt. tool_calls is always 0 here - no tool-calling agent involved -
+    # kept as an explicit column anyway so it lines up with agent/runner.py's
+    # same-named column in the shared comparison schema (see
+    # security/improvement_tickets_phase20.md's I10).
+    model_calls_total = (0 if initial_latency is None else 1) + repair_attempts
+    latency_seconds_total = (initial_latency or 0.0) + (total_repair_latency or 0.0)
+
     return {
         "task_id":                        task["task_id"],
         "domain":                         "security",
         "category":                       task["category"],
         "lang":                           task.get("lang", "python"),
         "pipeline":                       "iterative",
+        # Shared cross-pipeline comparison columns (also present, with the
+        # same meaning, in agent/runner.py's result rows) - source/source_index
+        # are None for hand-written tasks, set for dataset-derived ones.
+        "source":                         task.get("source"),
+        "source_index":                   task.get("source_index"),
+        "benchmark_mode":                 benchmark_mode,
+        "model_calls_total":              model_calls_total,
+        "tool_calls":                     0,
+        "latency_seconds_total":          round(latency_seconds_total, 3),
         "initial_passed":                 initial_result["passed"],
         "final_passed":                   final_result["passed"],
         "initial_score":                  initial_result["score"],
@@ -174,6 +181,67 @@ def run_single_security_task(task: dict) -> dict:
     }
 
 
+def run_single_security_task(task: dict) -> dict:
+    """Mode A (manual_generation_comparison): generates fresh code from
+    task["prompt"], then hands off to the shared repair loop."""
+    sep = "=" * 60
+    print(f"\n{sep}")
+    print(f"Task: {task['task_id']}  |  Category: {task['category']}")
+    print(sep)
+
+    # Initial generation
+    initial_request  = build_request(task["prompt"])
+    # This loop's own generate -> check -> repair logic assumes a plain,
+    # tool-free server (extract_code() has no idea what a <tool_call> block
+    # is) - expected_tools=[] fails fast instead of silently treating raw
+    # tool-call text as "generated code" if the server was left running
+    # with --tools from an earlier agent test.
+    initial_response = call_generator(initial_request, expected_tools=[])
+    initial_code     = trim_repetition(extract_code(initial_response))
+    initial_result   = detect_security(initial_code, task)
+    initial_latency  = initial_response["performance"]["latency_seconds"]
+
+    print("\n[INITIAL CODE]")
+    print(initial_code)
+    print(f"\n[INITIAL]  passed={initial_result['passed']}  "
+          f"findings={initial_result['num_findings']}  "
+          f"score={initial_result['score']}")
+    print(f"  {initial_result['feedback']}")
+
+    return _run_repair_loop(task, initial_code, initial_result, initial_latency,
+                             benchmark_mode="manual_generation_comparison")
+
+
+def run_repair_from_initial_code(task: dict, initial_code: str) -> dict:
+    """Mode B (dataset_repair_comparison): starts from an already-written
+    initial_code (typically a dataset sample's known-vulnerable "rejected"
+    solution) instead of generating one - no model call, no
+    initial_latency_seconds. Everything from the detect_security() check
+    onward is identical to run_single_security_task(), so the iterative
+    pipeline can be scored on the exact same starting code the agent
+    pipeline's Mode B tasks receive (see dataset_sample_to_agent_task()) -
+    previously the iterative "benchmark" always generated fresh code from the
+    dataset's question, while the agent "benchmark" was handed the dataset's
+    rejected code directly, making the two dataset-derived comparisons
+    structurally different tasks, not just different orchestration."""
+    sep = "=" * 60
+    print(f"\n{sep}")
+    print(f"Task: {task['task_id']}  |  Category: {task['category']}  |  (Mode B: pre-supplied code)")
+    print(sep)
+
+    initial_result = detect_security(initial_code, task)
+
+    print("\n[INITIAL CODE]")
+    print(initial_code)
+    print(f"\n[INITIAL]  passed={initial_result['passed']}  "
+          f"findings={initial_result['num_findings']}  "
+          f"score={initial_result['score']}")
+    print(f"  {initial_result['feedback']}")
+
+    return _run_repair_loop(task, initial_code, initial_result, initial_latency=None,
+                             benchmark_mode="dataset_repair_comparison")
+
+
 def run_security_experiment(tasks: list) -> pd.DataFrame:
     import pandas as pd
     from tqdm.auto import tqdm
@@ -182,6 +250,25 @@ def run_security_experiment(tasks: list) -> pd.DataFrame:
     for task in tqdm(tasks, desc="Security evaluation"):
         result = run_task_guarded(
             run_single_security_task, task,
+            {"initial_passed": None, "final_passed": None},
+        )
+        results.append(result)
+    return pd.DataFrame(results)
+
+
+def run_dataset_repair_experiment(tasks_with_code: list) -> pd.DataFrame:
+    """Mode B (dataset_repair_comparison) batch runner - the
+    run_security_experiment() counterpart for run_repair_from_initial_code(),
+    used when initial_code doesn't come from a fresh generation (e.g. the
+    dataset's "rejected" solution, extracted alongside a dataset_sample_to_task()
+    task). tasks_with_code is a list of (task, initial_code) tuples."""
+    import pandas as pd
+    from tqdm.auto import tqdm
+
+    results = []
+    for task, initial_code in tqdm(tasks_with_code, desc="Dataset-repair evaluation"):
+        result = run_task_guarded(
+            lambda t, code=initial_code: run_repair_from_initial_code(t, code), task,
             {"initial_passed": None, "final_passed": None},
         )
         results.append(result)

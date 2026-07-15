@@ -22,6 +22,30 @@ _TOOL_PREFIXES = {
 }
 
 
+def _place_caption(fig: plt.Figure, caption: str) -> None:
+    """Grows fig vertically and draws an italic caption in the new strip
+    below the axes. Must run AFTER fig.tight_layout() (which sizes the
+    original bottom margin just wide enough for the x-tick labels) -
+    fig.subplotpars.bottom * original_height is that already-reserved,
+    tick-label-sized margin, so this ADDS the caption's own height on top of
+    it rather than replacing it (replacing it - e.g. a bare fig.text() at a
+    fixed negative y-fraction - collides with multi-line x-tick labels like
+    "Iterative\\nrepair loop", since tight_layout() no longer knows about the
+    caption)."""
+    width_in, base_height_in = fig.get_size_inches()
+    base_bottom_in = fig.subplotpars.bottom * base_height_in
+    extra_in = 0.20 * (caption.count("\n") + 1) + 0.15
+    new_height_in = base_height_in + extra_in
+    fig.set_size_inches(width_in, new_height_in, forward=True)
+    fig.subplots_adjust(bottom=(base_bottom_in + extra_in) / new_height_in)
+    # The caption's own dedicated band is the newly added [0, extra_in]
+    # strip at the very bottom - base_bottom_in (the ORIGINAL tick-label
+    # margin) still sits directly below the axes, unchanged in absolute
+    # inches, so the caption must start below THAT, not at its boundary.
+    fig.text(0.5, extra_in / new_height_in - 0.01, caption,
+              ha="center", va="top", fontsize=8, style="italic")
+
+
 def _count_findings_by_tool(raw_findings_json_column: pd.Series) -> dict[str, int]:
     counts = {name: 0 for name in _TOOL_PREFIXES.values()}
     for raw in raw_findings_json_column.dropna():
@@ -31,6 +55,14 @@ def _count_findings_by_tool(raw_findings_json_column: pd.Series) -> dict[str, in
             if tool:
                 counts[tool] += 1
     return counts
+
+
+_FINDINGS_BY_CATEGORY_CAPTION = (
+    "What this shows: average number of security findings per task category, before the\n"
+    "iterative loop's first repair attempt (\"Initial\") vs. after its last one (\"After repair\").\n"
+    "Lower \"After repair\" bars = the loop fixed more of what it found. This is a single-pipeline\n"
+    "view (iterative loop only) - it does not compare against the agent."
+)
 
 
 def plot_findings_by_category(df: pd.DataFrame, label: str = "",
@@ -55,10 +87,18 @@ def plot_findings_by_category(df: pd.DataFrame, label: str = "",
     ax.set_title(title)
     ax.legend()
     fig.tight_layout()
+    _place_caption(fig, _FINDINGS_BY_CATEGORY_CAPTION)
 
     if save_path:
         fig.savefig(save_path, dpi=150, bbox_inches="tight")
     return fig
+
+
+_FINDINGS_BY_TOOL_CAPTION = (
+    "What this shows: which scanner (Custom Checks, Bandit, Semgrep, cppcheck, dlint,\n"
+    "flawfinder) actually reported the findings counted in the category plot above, before vs.\n"
+    "after repair - i.e. which tools are doing the detection work for this task set."
+)
 
 
 def plot_findings_by_tool(df: pd.DataFrame, label: str = "",
@@ -84,10 +124,21 @@ def plot_findings_by_tool(df: pd.DataFrame, label: str = "",
     ax.set_title(title)
     ax.legend()
     fig.tight_layout()
+    _place_caption(fig, _FINDINGS_BY_TOOL_CAPTION)
 
     if save_path:
         fig.savefig(save_path, dpi=150, bbox_inches="tight")
     return fig
+
+
+_MANUAL_VS_BENCHMARK_CAPTION = (
+    "What this shows: the iterative loop's own performance on two different task sources -\n"
+    "the 10 hand-written tasks (\"Manual\") vs. tasks built from the CyberNative dataset\n"
+    "(\"Benchmark\"). Both sets have the model generate fresh code from a prompt (no repair of\n"
+    "pre-existing vulnerable code) - this is a single-pipeline view, not an iterative-vs-agent\n"
+    "comparison. \"Pass rate\" = share of tasks with no security findings left; left panel before\n"
+    "vs. after repair, right panel average number of findings before vs. after repair."
+)
 
 
 def plot_comparison(df_manual: pd.DataFrame, df_benchmark: pd.DataFrame,
@@ -129,38 +180,29 @@ def plot_comparison(df_manual: pd.DataFrame, df_benchmark: pd.DataFrame,
         axes[1].text(i + 0.2, fin + 0.02, f"{fin:.1f}", ha="center", fontsize=9)
 
     fig.tight_layout()
+    _place_caption(fig, _MANUAL_VS_BENCHMARK_CAPTION)
     if save_path:
         fig.savefig(save_path, dpi=150, bbox_inches="tight")
     return fig
 
 
-def plot_agent_comparison(iterative_df: pd.DataFrame, agent_df: pd.DataFrame,
-                           agent_benchmark_df: pd.DataFrame | None = None,
-                           colors: dict | None = None, save_path: str | None = None):
-    """Compares the iterative generate->check->repair loop vs. the tool-calling
-    agent. Both start from the same task prompt; the iterative pipeline calls
-    detect_security()/verify_security() from outside and builds a repair
-    prompt, while the agent calls check_security/verify_security_fix itself
-    during generation.
-
-    Left panel: secure pass rate. Right panel: average model generations per
-    task (iterative: 1 initial + repair_attempts; agent: model_calls)."""
+def _agent_style_comparison_figure(dfs: list, styles: list, title: str, cost_label: str,
+                                    colors: dict | None, caption: str | None) -> plt.Figure:
+    """Shared 2-panel (pass rate + avg model calls) bar-chart builder for
+    plot_agent_manual_comparison()/plot_agent_dataset_repair_comparison() -
+    both compare the same two things (Iterative repair loop vs. Tool-calling
+    agent), just on different task sets (Mode A vs. Mode B), so the drawing
+    code is identical. Both dfs must have final_passed and model_calls_total
+    (a shared column across both pipelines' result rows - see
+    security/improvement_tickets_phase20.md's I10)."""
     colors = colors or {}
-    fig, axes = plt.subplots(1, 2, figsize=(10, 5))
+    color_keys = ["initial", "final", "benchmark"][:len(dfs)]
+    fig, axes = plt.subplots(1, 2, figsize=(8, 5))
 
-    styles = ["Iterative\nrepair loop", "Tool-calling agent\n(manual tasks)"]
-    pass_rates = [iterative_df["final_passed"].mean(), agent_df["final_passed"].mean()]
-    iterative_calls = (1 + iterative_df["repair_attempts"]).mean()
-    model_calls = [iterative_calls, agent_df["model_calls"].mean()]
-    color_keys = ["initial", "final"]
-
-    if agent_benchmark_df is not None and not agent_benchmark_df.empty:
-        styles.append("Tool-calling agent\n(dataset tasks)")
-        pass_rates.append(agent_benchmark_df["final_passed"].mean())
-        model_calls.append(agent_benchmark_df["model_calls"].mean())
-        color_keys.append("benchmark")
-
+    pass_rates   = [df["final_passed"].mean() if not df.empty else 0.0 for df in dfs]
+    model_calls  = [df["model_calls_total"].mean() if not df.empty else 0.0 for df in dfs]
     positions = range(len(styles))
+
     for i, pr, key in zip(positions, pass_rates, color_keys):
         axes[0].bar([i], [pr], width=0.5, label=styles[i], color=colors.get(key))
         axes[0].text(i, pr + 0.02, f"{pr:.0%}", ha="center", fontsize=9)
@@ -177,23 +219,100 @@ def plot_agent_comparison(iterative_df: pd.DataFrame, agent_df: pd.DataFrame,
     axes[1].set_xticks(list(positions))
     axes[1].set_xticklabels(styles)
     axes[1].set_ylabel("Avg Model Generations per Task")
-    axes[1].set_title("Generation Cost")
+    axes[1].set_title(cost_label)
 
-    fig.suptitle(
-        "Agent Style Comparison: Iterative Repair Loop vs. Tool-Calling Agent\n"
-        "(Both pipelines receive the same task prompt - "
-        "difference is orchestration only: iterative pipeline checks from outside, "
-        "agent calls tools itself during generation)"
-    )
-    # The iterative loop's pass rate benefits from a safety net the agent
-    # structurally cannot have - make that visible on the plot itself.
-    fig.text(
-        0.5, -0.04,
-        "Note: the iterative loop discards worse repair attempts (regression protection);\n"
-        "the agent currently cannot - see security/README.md, \"What's still structurally open\".",
-        ha="center", fontsize=8, style="italic",
-    )
+    fig.suptitle(title)
     fig.tight_layout()
+    if caption:
+        _place_caption(fig, caption)
+    return fig
+
+
+_REGRESSION_PROTECTION_CAPTION = (
+    "Note: the iterative loop discards worse repair attempts (regression protection);\n"
+    "the agent currently cannot - see security/README.md, \"What's still structurally open\"."
+)
+
+
+def plot_agent_manual_comparison(iterative_df: pd.DataFrame, agent_df: pd.DataFrame,
+                                  colors: dict | None = None, save_path: str | None = None):
+    """Mode A (manual_generation_comparison): both pipelines generate their
+    own code from the same SECURITY_TASKS/AGENT_ALL_TASKS prompt - the
+    iterative pipeline calls detect_security()/verify_security() from
+    outside and builds a repair prompt, the agent calls
+    check_security/verify_security_fix itself during generation."""
+    caption = (
+        "What this shows: both pipelines write their own code from the same 10 hand-written\n"
+        "prompts - the only difference is orchestration (code-driven check->repair loop vs. the\n"
+        "model deciding itself, mid-generation, when to call a security tool). Left panel: share\n"
+        "of tasks with no findings in the final code. Right panel: average number of model\n"
+        "generations spent per task (repair cost).\n"
+    ) + _REGRESSION_PROTECTION_CAPTION
+    fig = _agent_style_comparison_figure(
+        [iterative_df, agent_df],
+        ["Iterative\nrepair loop", "Tool-calling agent"],
+        "Mode A: Manual-Task Comparison\n"
+        "(Both pipelines receive the same task prompt and write their own code - "
+        "difference is orchestration only)",
+        "Generation Cost", colors, caption,
+    )
+    if save_path:
+        fig.savefig(save_path, dpi=150, bbox_inches="tight")
+    return fig
+
+
+def _match_by_source_index(iterative_df: pd.DataFrame, agent_df: pd.DataFrame) -> pd.DataFrame:
+    """Restricts iterative_df to only the rows whose source_index also
+    appears (non-null) in agent_df - so a mean computed over both sides
+    covers the EXACT same underlying dataset samples, not just "however many
+    each side happened to complete". Without this, agent-side timeouts
+    (run_task_guarded()'s fallback rows have no source_index) silently
+    shrink the agent's sample relative to the iterative side's full one -
+    the pass-rate bars would still be individually correct, but not computed
+    over identical n, weakening the "sample-matched" comparison's point.
+    Falls back to iterative_df unchanged if either side has no source_index
+    column (e.g. an older CSV) or agent_df has no valid source_index at all."""
+    if "source_index" not in iterative_df.columns or "source_index" not in agent_df.columns:
+        return iterative_df
+    agent_indices = set(agent_df["source_index"].dropna().astype(int))
+    if not agent_indices:
+        return iterative_df
+    iter_source_index = pd.to_numeric(iterative_df["source_index"], errors="coerce")
+    return iterative_df[iter_source_index.isin(agent_indices)]
+
+
+def plot_agent_dataset_repair_comparison(iterative_df: pd.DataFrame, agent_df: pd.DataFrame,
+                                          colors: dict | None = None, save_path: str | None = None):
+    """Mode B (dataset_repair_comparison): both pipelines start from the SAME
+    already-vulnerable dataset code (matching source_index - see I6-I8/I10 in
+    security/improvement_tickets_phase20.md) and repair it. Unlike Mode A,
+    this is a genuinely sample-matched comparison, not just the same task
+    category - previously the iterative "benchmark" generated fresh code
+    from the dataset's question while the agent "benchmark" repaired the
+    dataset's rejected code directly, so the two were never comparable.
+
+    iterative_df is filtered down to agent_df's matched source_index set
+    (_match_by_source_index()) before averaging, so a run where the agent
+    timed out on some samples doesn't compare the iterative side's FULL
+    sample against the agent's SHRUNKEN one - both bars are computed over
+    the identical, exact sample set."""
+    matched_iterative_df = _match_by_source_index(iterative_df, agent_df)
+    caption = (
+        "What this shows: both pipelines start from the IDENTICAL already-vulnerable code\n"
+        "taken from the CyberNative dataset (same source_index on both sides) and try to repair\n"
+        "it - this isolates repair skill from code-generation skill. Bars are averaged over the\n"
+        "exact same sample set on both sides (agent-side timeouts drop that sample from the\n"
+        "iterative side too). Left panel: share of repaired tasks with no findings left. Right\n"
+        "panel: average number of model generations spent per task (repair cost).\n"
+    ) + _REGRESSION_PROTECTION_CAPTION
+    fig = _agent_style_comparison_figure(
+        [matched_iterative_df, agent_df],
+        ["Iterative\nrepair loop", "Tool-calling agent"],
+        "Mode B: Dataset-Repair Comparison\n"
+        "(Both pipelines repair the IDENTICAL already-vulnerable dataset code, "
+        "matched by source_index)",
+        "Repair Cost", colors, caption,
+    )
     if save_path:
         fig.savefig(save_path, dpi=150, bbox_inches="tight")
     return fig

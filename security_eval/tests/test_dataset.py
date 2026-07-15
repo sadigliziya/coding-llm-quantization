@@ -10,8 +10,9 @@ import pytest
 import security_eval.evaluator as evaluator_mod
 from security_eval.dataset import (
     _detect_only_findings,
+    _verify_only_findings,
     calibrate_evaluator,
-    dataset_sample_to_agent_check_task,
+    dataset_sample_to_agent_task,
     dataset_sample_to_task,
     derive_expected_categories,
     is_calibration_eligible,
@@ -184,13 +185,62 @@ def test_dataset_sample_to_task_shape():
     assert task["lang"] == "python"
     assert "ast.literal_eval" in task["gold_reference"]
     assert task["expected_findings"] == ["eval_usage"]
+    assert task["source_index"] is None  # GOOD wasn't run through the calibration gate
 
 
-# --- dataset_sample_to_agent_check_task ---
-def test_dataset_sample_to_agent_check_task_shape():
-    task = dataset_sample_to_agent_check_task(GOOD, 7)
+# --- select_calibrated_benchmark_samples / dataset_sample_to_task: source_index ---
+def test_select_calibrated_benchmark_samples_records_original_source_index():
+    rows = [BAD_REJECTED, GOOD, BAD_CHOSEN, GOOD]
+    selected, _ = select_calibrated_benchmark_samples(FakeDataset(rows), n=10, seed=0)
+    # Both eligible GOOD rows must keep their ORIGINAL position in `rows`
+    # (1 and 3), not their position among the eligible subset (0 and 1) -
+    # this is what lets Mode A's iterative and agent pipelines prove they
+    # drew the same underlying dataset row given the same seed.
+    assert {s["_source_index"] for s in selected} == {1, 3}
+
+
+def test_dataset_sample_to_task_carries_source_index_through():
+    task = dataset_sample_to_task({**GOOD, "_source_index": 42}, idx=0)
+    assert task["source_index"] == 42
+
+
+# --- dataset_sample_to_agent_task ---
+def test_dataset_sample_to_agent_task_shape():
+    task = dataset_sample_to_agent_task(GOOD, 7)
     assert task["task_id"] == "agent_bench_007"
     assert task["category"] == "eval_usage"
     assert task["lang"] == "python"
     assert "check_security" in task["prompt"]
     assert "eval(s)" in task["prompt"]  # the unwrapped rejected code
+    assert task["source_index"] is None  # GOOD wasn't run through the calibration gate
+
+
+def test_dataset_sample_to_agent_task_check_category_routes_to_check_security():
+    # "eval injection" -> eval_usage, one of the 6 check-detectable categories.
+    task = dataset_sample_to_agent_task(GOOD, 7)
+    assert "Call the check_security tool on this exact code now" in task["prompt"]
+
+
+def test_dataset_sample_to_agent_task_verify_category_routes_to_verify_security_fix():
+    # This is the fix for the gap where dataset-derived agent tasks never
+    # exercised the 4 verify-only categories at all (build_verify_task_prompt
+    # was previously dead code) - a sql_injection sample must now route to
+    # verify_security_fix, not check_security.
+    sql_sample = dict(GOOD, vulnerability="sql injection vulnerability", rejected="cursor.execute(q)\n")
+    task = dataset_sample_to_agent_task(sql_sample, 3)
+    assert task["category"] == "sql_injection"
+    assert "Call the verify_security_fix tool on this exact code now" in task["prompt"]
+    assert "cursor.execute(q)" in task["prompt"]
+
+
+def test_dataset_sample_to_agent_task_carries_source_index_through():
+    task = dataset_sample_to_agent_task({**GOOD, "_source_index": 99}, 0)
+    assert task["source_index"] == 99
+
+
+def test_verify_only_findings_matches_verify_security_fix_tool_including_syntax():
+    # Symmetric to test_detect_only_findings_matches_check_security_tool_including_syntax()
+    # - must mirror inference_server/agent_tools.py's verify_security_fix(),
+    # which runs verify_security() (Semgrep + dlint/flawfinder + syntax).
+    findings = _verify_only_findings("def f(:\n    pass", "python")
+    assert any(f["check_id"] == "CUSTOM_UNPARSEABLE_CODE" for f in findings)

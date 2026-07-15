@@ -84,11 +84,18 @@ def create_app(config: ModelConfig) -> FastAPI:
 
     @app.get("/health")
     async def health():
-        """Report readiness. The orchestrator polls this before sending work."""
+        """Report readiness. The orchestrator polls this before sending work.
+
+        max_tool_iterations lets a client verify its own repair/tool-call
+        budget actually matches what this server was started with - without
+        it, security_eval/agent/run_agent_experiment.py's --max-tool-iterations
+        CLI flag could silently drift from CONFIG["max_repair_attempts"]
+        (see security/improvement_tickets_phase20.md's I12)."""
         return {
             "status": "ready" if runner.is_ready else "loading",
             "model_loaded": runner.is_ready,
             "model_id": config.model_id,
+            "max_tool_iterations": config.max_tool_iterations,
         }
 
     @app.post("/generate", response_model=GenerateResponse)
