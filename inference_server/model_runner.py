@@ -13,7 +13,7 @@ import time
 from typing import Callable, Dict, List, Optional, Tuple
 
 import torch
-from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+from transformers import AutoModelForCausalLM, AutoTokenizer, GPTQConfig
 
 from .agent_tools import Tool, get_tools
 from .config import ModelConfig
@@ -79,10 +79,9 @@ class ModelRunner:
     def load(self) -> None:
         """Load tokenizer and model onto the configured device"""
         torch_dtype = self._resolve_dtype()
-        quantization_config = build_quantization_config(
-            self.config.quantization, torch_dtype
-        )
+        quantization_config = build_quantization_config(self.config.quantization)
 
+        q = self.config.quantization
         logger.info(
             "Loading model '%s' (dtype=%s -> %s, device=%s, device_map=%s, quantization=%s)...",
             self.config.model_id,
@@ -90,14 +89,14 @@ class ModelRunner:
             torch_dtype,
             self.config.device,
             self.config.device_map,
-            self.config.quantization.get("mode") if self.config.quantization else "none",
+            f"gptq-{q['bits']}bit/{q['backend']}" if q else "none",
         )
 
         self._tokenizer = AutoTokenizer.from_pretrained(self.config.model_id)
 
         # NOTE: pruning / KV-cache extension point. A future iteration inspects
         # self.config.pruning here (e.g. loads pre-pruned weights). Quantization
-        # is wired below via BitsAndBytesConfig.
+        # is wired below via GPTQConfig for pre-quantized (GPTQ) checkpoints.
         from_pretrained_kwargs = {"torch_dtype": torch_dtype}
         if quantization_config is not None:
             from_pretrained_kwargs["quantization_config"] = quantization_config
@@ -334,9 +333,9 @@ def build_placement(
       calling ``.to()`` on a dispatched model raises). Composes with
       quantization: the same map spreads the quantized shards. This is how a
       model too big for one card (e.g. a 4-bit 32B on 2xT4) is run.
-    * ``"single"`` + quantized — bitsandbytes places the weights on the one GPU
-      via ``device_map={"": device}``; a post-load ``.to()`` on a quantized
-      model raises, so no manual move.
+    * ``"single"`` + quantized — the GPTQ weights are placed on the one GPU via
+      ``device_map={"": device}``; a post-load ``.to()`` on a quantized model
+      raises, so no manual move.
     * ``"single"`` + unquantized — no ``device_map``; the model is constructed
       on CPU and :meth:`load` moves it with ``.to(device)``.
     """
@@ -348,37 +347,29 @@ def build_placement(
 
 
 def build_quantization_config(
-    quantization: Optional[Dict], compute_dtype: "torch.dtype"
-) -> Optional[BitsAndBytesConfig]:
-    """Translate a config quantization descriptor into a BitsAndBytesConfig.
+    quantization: Optional[Dict],
+) -> Optional[GPTQConfig]:
+    """Translate a config quantization descriptor into a GPTQConfig.
 
-    Returns None when ``quantization`` is falsy (full precision). The descriptor
-    is the normalized dict from config_from_args:
+    Returns None when ``quantization`` is falsy (a full-precision checkpoint,
+    loaded without a GPTQConfig). The descriptor is the dict produced by
+    config.detect_quantization from the model path:
 
-        {"mode": "8bit"}
-        {"mode": "4bit", "quant_type": "nf4"|"fp4", "double_quant": bool}
+        {"bits": 4, "backend": "exllama_v2"}
+        {"bits": 8, "backend": "triton"}
 
-    ``compute_dtype`` (the resolved --dtype as a torch dtype) becomes
-    ``bnb_4bit_compute_dtype`` so the 4-bit matmuls run in the same precision as
-    the rest of the model — fp16 on a T4, bf16 on an A100 — rather than bnb's
-    slow float32 default.
+    The model is *already* GPTQ-quantized on disk; GPTQConfig here only tells
+    transformers to load those quantized weights and which kernel backend to run
+    them on. No quantization happens at load time and the compute dtype comes
+    from the model's own --dtype, so — unlike the old bitsandbytes path — there
+    is nothing to derive here.
 
-    Building the config does not run any quantization or need a GPU, but note
-    the 4-bit path's post_init checks the *installed bitsandbytes version* and
-    raises if the package is absent (the 8-bit path does not). The actual bnb
-    kernels only load when this config is handed to from_pretrained.
+    The GPTQ kernels (exllama_v2 / triton) load only when this config is handed
+    to from_pretrained on a GPU; building the config itself is cheap.
     """
     if not quantization:
         return None
-    mode = quantization["mode"]
-    if mode == "8bit":
-        return BitsAndBytesConfig(load_in_8bit=True)
-    return BitsAndBytesConfig(
-        load_in_4bit=True,
-        bnb_4bit_quant_type=quantization.get("quant_type", "nf4"),
-        bnb_4bit_compute_dtype=compute_dtype,
-        bnb_4bit_use_double_quant=quantization.get("double_quant", True),
-    )
+    return GPTQConfig(bits=quantization["bits"], backend=quantization["backend"])
 
 
 ToolParser = Callable[[str], Tuple[str, List[Dict]]]

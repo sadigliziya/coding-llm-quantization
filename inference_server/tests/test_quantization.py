@@ -1,21 +1,21 @@
-"""Fast unit tests for the quantization wiring.
+"""Fast unit tests for the GPTQ quantization wiring.
 
 Like test_agent_tools.py, these import the package directly and load no model.
-A real bitsandbytes load is CUDA-only (and would be far too slow for the suite),
-so instead we test the three pure pieces of logic around it:
+A real GPTQ load is GPU-only (and would be far too slow for the suite), so
+instead we test the pure pieces of logic around it:
 
-  * CLI args -> normalized descriptor      (config_from_args)
-  * descriptor + device/dtype validation   (ModelConfig validators)
-  * descriptor -> BitsAndBytesConfig        (model_runner.build_quantization_config)
-  * --dtype "auto" -> concrete torch dtype  (ModelRunner._resolve_dtype)
+  * model path -> normalized descriptor     (config.detect_quantization)
+  * descriptor auto-population + validation  (ModelConfig validators)
+  * descriptor -> GPTQConfig                 (model_runner.build_quantization_config)
+  * placement decisions                      (model_runner.build_placement)
+  * --dtype "auto" -> concrete torch dtype   (ModelRunner._resolve_dtype)
 
-The config/CLI tests use only inference_server.config (no torch). The last two
-groups import model_runner (-> torch) lazily inside the test, so the rest still
-run in an environment without torch installed. Constructing an 8-bit
-BitsAndBytesConfig and all descriptor validation need no GPU and no bitsandbytes;
-the 4-bit constructor, however, checks the installed bitsandbytes version in its
-post_init, so the two 4-bit translation tests importorskip on bitsandbytes and
-skip on dev boxes without it (they run on the GPU hosts that have it).
+The detection/config tests use only inference_server.config (no torch). The
+GPTQConfig-building and dtype tests import model_runner (-> torch) lazily inside
+the test, so the rest still run without torch installed. Constructing a
+GPTQConfig also needs a recent transformers with gptqmodel present, so those two
+tests importorskip on gptqmodel and skip on dev boxes without it (they run on the
+GPU hosts that have it).
 """
 
 from __future__ import annotations
@@ -26,51 +26,98 @@ from inference_server.config import (
     ModelConfig,
     build_arg_parser,
     config_from_args,
+    detect_quantization,
 )
 
 
+# A representative Kaggle input path for each variant we run (qwen2.5-coder).
+FP_PATH = "/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct/1"
+INT4_PATH = "/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1"
+INT8_PATH = "/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int8/1"
+
+
 # ---------------------------------------------------------------------------
-# CLI -> descriptor
+# path -> descriptor  (detect_quantization)
 # ---------------------------------------------------------------------------
 
 
-def _cfg(*extra: str) -> ModelConfig:
-    """Parse a minimal CLI (cuda device so quantization validates) plus extras."""
+def test_detect_full_precision_path_is_none():
+    assert detect_quantization(FP_PATH) is None
+    # A plain HF id with no marker is full precision too.
+    assert detect_quantization("Qwen/Qwen2.5-Coder-7B-Instruct") is None
+
+
+def test_detect_int4_path_is_exllama_v2():
+    assert detect_quantization(INT4_PATH) == {"bits": 4, "backend": "exllama_v2"}
+
+
+def test_detect_int8_path_is_triton():
+    assert detect_quantization(INT8_PATH) == {"bits": 8, "backend": "triton"}
+
+
+def test_detect_is_case_insensitive():
+    assert detect_quantization("/some/Path/7B-Instruct-GPTQ-Int4/1") == {
+        "bits": 4,
+        "backend": "exllama_v2",
+    }
+
+
+# ---------------------------------------------------------------------------
+# auto-population on ModelConfig (from CLI and directly)
+# ---------------------------------------------------------------------------
+
+
+def _cfg(model_id: str, *extra: str) -> ModelConfig:
+    """Parse a minimal CLI (cuda device so a quantized path validates) plus extras."""
     parser = build_arg_parser()
-    args = parser.parse_args(
-        ["--model-id", "some/model", "--device", "cuda", *extra]
-    )
+    args = parser.parse_args(["--model-id", model_id, "--device", "cuda", *extra])
     return config_from_args(args)
 
 
-def test_cli_defaults_quantization_to_none():
-    assert _cfg().quantization is None
+def test_cli_full_precision_path_has_no_quantization():
+    assert _cfg(FP_PATH).quantization is None
 
 
-def test_cli_4bit_defaults():
-    assert _cfg("--quantization", "4bit").quantization == {
-        "mode": "4bit",
-        "quant_type": "nf4",
-        "double_quant": True,
-    }
+def test_cli_int4_path_populates_quantization():
+    assert _cfg(INT4_PATH).quantization == {"bits": 4, "backend": "exllama_v2"}
 
 
-def test_cli_4bit_overrides():
-    cfg = _cfg(
-        "--quantization", "4bit",
-        "--quant-4bit-type", "fp4",
-        "--no-double-quant",
+def test_cli_int8_path_populates_quantization():
+    assert _cfg(INT8_PATH).quantization == {"bits": 8, "backend": "triton"}
+
+
+def test_explicitly_passed_quantization_is_overwritten_by_detection():
+    # quantization is derived from model_id, never taken from the input value.
+    cfg = ModelConfig(
+        model_id=FP_PATH, device="cuda", quantization={"bits": 4, "backend": "x"}
     )
-    assert cfg.quantization == {
-        "mode": "4bit",
-        "quant_type": "fp4",
-        "double_quant": False,
-    }
+    assert cfg.quantization is None
 
 
-def test_cli_8bit_ignores_4bit_subflags():
-    # 8-bit mode carries no 4-bit knobs even if they were left at defaults.
-    assert _cfg("--quantization", "8bit").quantization == {"mode": "8bit"}
+# ---------------------------------------------------------------------------
+# validation (device / dtype context of a detected quantized model)
+# ---------------------------------------------------------------------------
+
+
+def test_quantized_model_accepted_on_cuda():
+    cfg = ModelConfig(model_id=INT4_PATH, device="cuda", dtype="auto")
+    assert cfg.quantization == {"bits": 4, "backend": "exllama_v2"}
+
+
+def test_quantized_model_rejected_on_cpu():
+    with pytest.raises(ValueError, match="require a GPU"):
+        ModelConfig(model_id=INT4_PATH, device="cpu")
+
+
+def test_quantized_model_rejected_with_float32():
+    with pytest.raises(ValueError, match="float32"):
+        ModelConfig(model_id=INT8_PATH, device="cuda", dtype="float32")
+
+
+def test_full_precision_needs_no_gpu():
+    # No quantization detected -> CPU/float32 stay valid for a plain server.
+    cfg = ModelConfig(model_id=FP_PATH, device="cpu", dtype="float32")
+    assert cfg.quantization is None
 
 
 # ---------------------------------------------------------------------------
@@ -78,27 +125,26 @@ def test_cli_8bit_ignores_4bit_subflags():
 # ---------------------------------------------------------------------------
 
 
-def test_cli_defaults_device_map_to_single():
-    assert _cfg().device_map == "single"
+def test_cli_defaults_device_map_to_auto():
+    assert _cfg(FP_PATH).device_map == "auto"
 
 
-def test_cli_parses_device_map_auto():
-    assert _cfg("--device-map", "auto").device_map == "auto"
+def test_cli_parses_device_map_single():
+    assert _cfg(FP_PATH, "--device-map", "single").device_map == "single"
 
 
 def test_device_map_auto_accepted_on_cuda():
-    cfg = ModelConfig(model_id="some/model", device="cuda", device_map="auto")
+    cfg = ModelConfig(model_id=FP_PATH, device="cuda", device_map="auto")
     assert cfg.device_map == "auto"
 
 
 def test_device_map_auto_rejected_on_cpu():
     with pytest.raises(ValueError, match="requires --device cuda"):
-        ModelConfig(model_id="some/model", device="cpu", device_map="auto")
+        ModelConfig(model_id=FP_PATH, device="cpu", device_map="auto")
 
 
 def test_device_map_single_is_fine_on_cpu():
-    # The default placement must not drag in the cuda requirement.
-    cfg = ModelConfig(model_id="some/model", device="cpu")
+    cfg = ModelConfig(model_id=FP_PATH, device="cpu", device_map="single")
     assert cfg.device_map == "single"
 
 
@@ -114,7 +160,7 @@ def test_build_placement_auto_shards_and_skips_manual_to():
 def test_build_placement_single_quantized_pins_to_device():
     from inference_server.model_runner import build_placement
 
-    # bitsandbytes places the weights via device_map={"": device}; no .to().
+    # The GPTQ weights are placed via device_map={"": device}; no .to().
     assert build_placement("single", "cuda", quantized=True) == ({"": "cuda"}, False)
 
 
@@ -126,114 +172,34 @@ def test_build_placement_single_unquantized_needs_manual_to():
 
 
 # ---------------------------------------------------------------------------
-# Validation (device / dtype / descriptor shape)
-# ---------------------------------------------------------------------------
-
-
-def test_valid_quantization_accepted():
-    cfg = ModelConfig(
-        model_id="some/model",
-        device="cuda",
-        dtype="auto",
-        quantization={"mode": "4bit", "quant_type": "nf4", "double_quant": True},
-    )
-    assert cfg.quantization["mode"] == "4bit"
-
-
-def test_quantization_rejected_on_cpu():
-    with pytest.raises(ValueError, match="GPU-only"):
-        ModelConfig(
-            model_id="some/model",
-            device="cpu",
-            quantization={"mode": "8bit"},
-        )
-
-
-def test_quantization_rejected_with_float32():
-    with pytest.raises(ValueError, match="float32"):
-        ModelConfig(
-            model_id="some/model",
-            device="cuda",
-            dtype="float32",
-            quantization={"mode": "8bit"},
-        )
-
-
-def test_quantization_rejects_unknown_mode():
-    with pytest.raises(ValueError, match="mode"):
-        ModelConfig(
-            model_id="some/model",
-            device="cuda",
-            quantization={"mode": "2bit"},
-        )
-
-
-def test_quantization_rejects_unknown_4bit_type():
-    with pytest.raises(ValueError, match="quant_type"):
-        ModelConfig(
-            model_id="some/model",
-            device="cuda",
-            quantization={"mode": "4bit", "quant_type": "int4"},
-        )
-
-
-def test_no_quantization_needs_no_gpu():
-    # The validator must not fire when quantization is absent: CPU/float32 stay
-    # valid for a plain (unquantized) server.
-    cfg = ModelConfig(model_id="some/model", device="cpu", dtype="float32")
-    assert cfg.quantization is None
-
-
-# ---------------------------------------------------------------------------
-# descriptor -> BitsAndBytesConfig  (imports model_runner -> torch; done lazily)
+# descriptor -> GPTQConfig  (imports model_runner -> torch; done lazily)
 # ---------------------------------------------------------------------------
 
 
 def test_build_quantization_config_none_is_none():
     from inference_server.model_runner import build_quantization_config
 
-    assert build_quantization_config(None, None) is None
+    assert build_quantization_config(None) is None
 
 
-def test_build_quantization_config_8bit():
-    import torch
-
-    from inference_server.model_runner import build_quantization_config
-
-    bnb = build_quantization_config({"mode": "8bit"}, torch.float16)
-    assert bnb.load_in_8bit is True
-    assert bnb.load_in_4bit is False
-
-
-def test_build_quantization_config_4bit_carries_compute_dtype_and_knobs():
-    pytest.importorskip("bitsandbytes")  # 4-bit post_init checks its version
-    import torch
+def test_build_quantization_config_int4_is_exllama_v2():
+    pytest.importorskip("gptqmodel")  # GPTQConfig(backend=...) needs the gptqmodel stack
 
     from inference_server.model_runner import build_quantization_config
 
-    bnb = build_quantization_config(
-        {"mode": "4bit", "quant_type": "nf4", "double_quant": True},
-        torch.bfloat16,
-    )
-    assert bnb.load_in_4bit is True
-    assert bnb.bnb_4bit_quant_type == "nf4"
-    assert bnb.bnb_4bit_use_double_quant is True
-    # The resolved --dtype flows through as the 4-bit compute dtype.
-    assert bnb.bnb_4bit_compute_dtype == torch.bfloat16
+    gptq = build_quantization_config({"bits": 4, "backend": "exllama_v2"})
+    assert gptq.bits == 4
+    assert gptq.backend == "exllama_v2"
 
 
-def test_build_quantization_config_4bit_fp4_no_double_quant():
-    pytest.importorskip("bitsandbytes")  # 4-bit post_init checks its version
-    import torch
+def test_build_quantization_config_int8_is_triton():
+    pytest.importorskip("gptqmodel")
 
     from inference_server.model_runner import build_quantization_config
 
-    bnb = build_quantization_config(
-        {"mode": "4bit", "quant_type": "fp4", "double_quant": False},
-        torch.float16,
-    )
-    assert bnb.bnb_4bit_quant_type == "fp4"
-    assert bnb.bnb_4bit_use_double_quant is False
+    gptq = build_quantization_config({"bits": 8, "backend": "triton"})
+    assert gptq.bits == 8
+    assert gptq.backend == "triton"
 
 
 # ---------------------------------------------------------------------------
@@ -244,7 +210,7 @@ def test_build_quantization_config_4bit_fp4_no_double_quant():
 def _runner(device: str, dtype: str):
     from inference_server.model_runner import ModelRunner
 
-    return ModelRunner(ModelConfig(model_id="some/model", device=device, dtype=dtype))
+    return ModelRunner(ModelConfig(model_id=FP_PATH, device=device, dtype=dtype))
 
 
 def test_resolve_dtype_explicit_passes_through():

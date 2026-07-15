@@ -53,14 +53,20 @@ TOOL_FORMATS = ("hermes", "qwen3_coder")
 DEFAULT_TOOL_FORMAT = "hermes"
 ToolFormat = Literal["hermes", "qwen3_coder"]
 
-# bitsandbytes quantization. The two supported bit-widths, and the 4-bit
-# quant-type choices. These name the *descriptor* that config_from_args builds
-# from the CLI and that model_runner translates into a BitsAndBytesConfig; the
-# compute dtype is not named here — it is derived from the resolved --dtype at
-# load time (see ModelRunner._resolve_dtype).
-QUANT_MODES = ("4bit", "8bit")
-QUANT_4BIT_TYPES = ("nf4", "fp4")
-DEFAULT_QUANT_4BIT_TYPE = "nf4"
+# GPTQ pre-quantized model loading. We do NOT quantize at load time anymore;
+# instead we load models that are *already* GPTQ-quantized (e.g. the Kaggle
+# `qwen2.5-coder/.../7b-instruct-gptq-int4` inputs) and just point transformers'
+# GPTQConfig at the right kernel backend. Which backend depends on the bit-width,
+# and the bit-width is auto-detected from the model path (see detect_quantization):
+#
+#   int4 -> 4-bit, exllama_v2 backend
+#   int8 -> 8-bit, triton backend
+#   (neither marker) -> full precision, no GPTQConfig
+#
+# The descriptor detect_quantization produces is a small dict, {"bits", "backend"},
+# that model_runner turns into a transformers.GPTQConfig at load time.
+GPTQ_INT4_BACKEND = "exllama_v2"
+GPTQ_INT8_BACKEND = "triton"
 
 
 class ModelConfig(BaseModel):
@@ -99,12 +105,14 @@ class ModelConfig(BaseModel):
         ),
     )
 
-    # bitsandbytes quantization descriptor, or None for full precision. Shape:
-    #   {"mode": "8bit"}
-    #   {"mode": "4bit", "quant_type": "nf4"|"fp4", "double_quant": bool}
-    # Normally built from the CLI by config_from_args; validated by
-    # _validate_quantization below. model_runner turns it into a
-    # BitsAndBytesConfig at load time.
+    # GPTQ quantization descriptor, or None for full precision. Shape:
+    #   {"bits": 4, "backend": "exllama_v2"}
+    #   {"bits": 8, "backend": "triton"}
+    # NOT a CLI input: it is auto-detected from model_id by the
+    # _detect_and_validate_quantization validator below (the pre-quantized
+    # Kaggle path encodes the bit-width, e.g. ".../7b-instruct-gptq-int4/1").
+    # model_runner turns it into a transformers.GPTQConfig at load time. Any
+    # value passed in explicitly is overwritten by the detected one.
     quantization: Optional[dict] = None
 
     #NOTE: those should be later extended, not used right now
@@ -144,39 +152,29 @@ class ModelConfig(BaseModel):
         return value
 
     @model_validator(mode="after")
-    def _validate_quantization(self) -> "ModelConfig":
-        """Validate the quantization descriptor and its device/dtype context.
+    def _detect_and_validate_quantization(self) -> "ModelConfig":
+        """Auto-detect the GPTQ descriptor from model_id and validate its context.
 
-        Runs after all fields are set so it can cross-check device and dtype.
-        bitsandbytes is CUDA-only and its 4-bit path computes in fp16/bf16, so a
-        CPU device or a float32 dtype is a configuration error we reject at
-        startup rather than letting bnb fail cryptically mid-load.
+        Quantization is not a CLI switch: whether a model is GPTQ-quantized (and
+        at what bit-width) is decided entirely by its path — the pre-quantized
+        Kaggle inputs encode it as an 'int4'/'int8' marker. detect_quantization
+        turns model_id into the descriptor (or None for a full-precision path);
+        we then cross-check device/dtype, since the GPTQ exllama_v2/triton
+        kernels are GPU-only and compute in fp16/bf16.
         """
-        q = self.quantization
-        if q is None:
+        self.quantization = detect_quantization(self.model_id)
+        if self.quantization is None:
             return self
 
-        mode = q.get("mode")
-        if mode not in QUANT_MODES:
-            raise ValueError(
-                f"quantization.mode must be one of {QUANT_MODES}, got {mode!r}"
-            )
-        if mode == "4bit":
-            quant_type = q.get("quant_type", DEFAULT_QUANT_4BIT_TYPE)
-            if quant_type not in QUANT_4BIT_TYPES:
-                raise ValueError(
-                    f"quantization.quant_type must be one of {QUANT_4BIT_TYPES}, "
-                    f"got {quant_type!r}"
-                )
         if self.device != "cuda":
             raise ValueError(
-                "quantization requires --device cuda; bitsandbytes is GPU-only."
+                "detected a GPTQ-quantized model path but --device is not cuda; "
+                "the GPTQ exllama_v2/triton kernels require a GPU."
             )
         if self.dtype == "float32":
             raise ValueError(
-                "quantization is incompatible with --dtype float32; use auto, "
-                "float16, or bfloat16 (float32 defeats the purpose and bnb "
-                "computes in fp16/bf16)."
+                "a GPTQ-quantized model is incompatible with --dtype float32; use "
+                "auto, float16, or bfloat16 (the GPTQ kernels compute in fp16/bf16)."
             )
         return self
 
@@ -276,38 +274,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "Qwen3). 'qwen3_coder' parses Qwen3-Coder's <function=...> XML tags."
         ),
     )
-    # Quantization (bitsandbytes, GPU-only). Omit --quantization for full
-    # precision. The 4-bit sub-flags only apply when --quantization 4bit.
-    parser.add_argument(
-        "--quantization",
-        choices=list(QUANT_MODES),
-        default=None,
-        help=(
-            "Enable bitsandbytes quantization at load time (requires --device "
-            "cuda). Omit for full precision. '4bit' is the smallest footprint; "
-            "'8bit' is higher quality but larger/slower."
-        ),
-    )
-    parser.add_argument(
-        "--quant-4bit-type",
-        choices=list(QUANT_4BIT_TYPES),
-        default=DEFAULT_QUANT_4BIT_TYPE,
-        help=(
-            f"4-bit quantization type (default: {DEFAULT_QUANT_4BIT_TYPE}). Only "
-            "used with --quantization 4bit. nf4 is usually more accurate than fp4."
-        ),
-    )
-    parser.add_argument(
-        "--no-double-quant",
-        dest="double_quant",
-        action="store_false",
-        help=(
-            "Disable double quantization for 4-bit (on by default; it saves a "
-            "little extra memory at negligible cost). Only used with "
-            "--quantization 4bit."
-        ),
-    )
-    parser.set_defaults(double_quant=True)
+    # Quantization is NOT a CLI switch: it is auto-detected from --model-id at
+    # startup (an 'int4'/'int8' marker in the pre-quantized Kaggle path selects
+    # GPTQ 4-bit/exllama_v2 or 8-bit/triton; anything else loads full precision).
+    # See detect_quantization / ModelConfig._detect_and_validate_quantization.
+
     # HTTP server binding.
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1).")
     parser.add_argument("--port", type=int, default=8000, help="Bind port (default: 8000).")
@@ -325,22 +296,29 @@ def config_from_args(args: argparse.Namespace) -> ModelConfig:
         max_tool_iterations=args.max_tool_iterations,
         tool_call_pattern=args.tool_call_pattern,
         tool_format=args.tool_format,
-        quantization=_quantization_from_args(args),
+        # quantization is left to ModelConfig's validator, which detects it from
+        # model_id; passing it here would just be overwritten.
     )
 
 
-def _quantization_from_args(args: argparse.Namespace) -> Optional[dict]:
-    """Assemble the normalized quantization descriptor from CLI args.
+def detect_quantization(model_id: str) -> Optional[dict]:
+    """Derive the GPTQ quantization descriptor from a model path, or None.
 
-    None when --quantization was omitted. The 4-bit sub-flags are only folded in
-    for the 4-bit mode; they are ignored (left at their defaults) for 8-bit.
+    The pre-quantized Kaggle inputs encode the bit-width in the path, e.g.
+    ``.../qwen2.5-coder/transformers/7b-instruct-gptq-int4/1``. We key off the
+    ``int4`` / ``int8`` marker and pick the matching kernel backend:
+
+        int4 -> {"bits": 4, "backend": "exllama_v2"}
+        int8 -> {"bits": 8, "backend": "triton"}
+
+    A path with neither marker (a full-precision checkpoint) returns None, so the
+    model loads without a GPTQConfig. The descriptor is a plain dict — no torch —
+    so this stays importable without the ML stack; model_runner turns it into a
+    transformers.GPTQConfig at load time.
     """
-    if args.quantization is None:
-        return None
-    if args.quantization == "8bit":
-        return {"mode": "8bit"}
-    return {
-        "mode": "4bit",
-        "quant_type": args.quant_4bit_type,
-        "double_quant": args.double_quant,
-    }
+    lowered = model_id.lower()
+    if "int8" in lowered:
+        return {"bits": 8, "backend": GPTQ_INT8_BACKEND}
+    if "int4" in lowered:
+        return {"bits": 4, "backend": GPTQ_INT4_BACKEND}
+    return None
