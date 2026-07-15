@@ -279,6 +279,23 @@ def build_arg_parser() -> argparse.ArgumentParser:
     # GPTQ 4-bit/exllama_v2 or 8-bit/triton; anything else loads full precision).
     # See detect_quantization / ModelConfig._detect_and_validate_quantization.
 
+    # Conversation/performance dumping. On by default, writing one JSON record
+    # per /generate call under <dump-dir>/<run_id>/ (see inference_server.dump).
+    parser.add_argument(
+        "--dump-dir",
+        default=None,
+        help=(
+            "Directory to dump conversations and performance records into. Each "
+            "server run gets its own <run_id> subdirectory. Defaults to "
+            "inference_server/dumps. Ignored when --no-dump is given."
+        ),
+    )
+    parser.add_argument(
+        "--no-dump",
+        action="store_true",
+        help="Disable dumping of conversations and performance records.",
+    )
+
     # HTTP server binding.
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1).")
     parser.add_argument("--port", type=int, default=8000, help="Bind port (default: 8000).")

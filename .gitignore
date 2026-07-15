@@ -2,3 +2,6 @@
 __pycache__/
 .venv/
 .pytest_cache/
+
+# Dumped conversations and performance records (inference_server/dump.py)
+inference_server/dumps/

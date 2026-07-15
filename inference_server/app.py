@@ -20,14 +20,20 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from .config import ModelConfig
+from .dump import RunDumper
 from .model_runner import ModelRunner
 from .schemas import GenerateRequest, GenerateResponse, Message, Performance
 
 logger = logging.getLogger(__name__)
 
 
-def create_app(config: ModelConfig) -> FastAPI:
-    """Build a FastAPI app bound to a fixed model configuration."""
+def create_app(config: ModelConfig, dumper: RunDumper | None = None) -> FastAPI:
+    """Build a FastAPI app bound to a fixed model configuration.
+
+    When ``dumper`` is given, every successful /generate exchange (request,
+    configuration, conversation, performance) is persisted to disk for offline
+    analysis. When ``None``, dumping is disabled and behaviour is unchanged.
+    """
 
     runner = ModelRunner(config)
 
@@ -124,11 +130,28 @@ def create_app(config: ModelConfig) -> FastAPI:
                 content={"error": "internal_error", "detail": "generation failed"},
             )
 
-        return GenerateResponse(
+        response = GenerateResponse(
             configuration=config,
             conversation=[Message(**turn) for turn in conversation],
             performance=Performance(**performance),
         )
+
+        # Persist the exchange for offline analysis. Best-effort: RunDumper.record
+        # never raises, so a dump failure can't fail a request whose generation
+        # already succeeded.
+        if dumper is not None:
+            dumper.record(
+                request={
+                    "prompt": req.prompt,
+                    "system_prompt": req.system_prompt,
+                    "generation_params": req.generation_params.model_dump(),
+                },
+                configuration=config.model_dump(),
+                conversation=conversation,
+                performance=performance,
+            )
+
+        return response
 
     return app
 

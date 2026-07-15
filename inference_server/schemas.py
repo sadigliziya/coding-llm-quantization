@@ -102,9 +102,9 @@ class Message(BaseModel):
 class Performance(BaseModel):
     """Metrics measured during generation.
 
-    Structured as a model with extra="allow" so future metrics
-    (time-to-first-token, peak GPU memory, ...) can be added without breaking
-    the contract or requiring a schema change here.
+    ``extra="allow"`` keeps this forward-compatible: metrics not yet declared
+    here (e.g. a future time_to_first_token_s) still round-trip. The declared
+    fields below are the ones model_runner always populates.
     """
 
     model_config = ConfigDict(extra="allow")
@@ -112,6 +112,26 @@ class Performance(BaseModel):
     total_generation_time_s: float
     output_tokens: int
     tokens_per_second: float
+    # Prefill accounting. Optional so responses predating these fields still
+    # validate. input_tokens is the first turn's prompt size; total_input_tokens
+    # sums every agent-loop turn's prompt (which grows as tool output is added).
+    input_tokens: Optional[int] = None
+    total_input_tokens: Optional[int] = None
+    # Agent-loop counters. model_calls/tool_calls are 1/0 for a plain call.
+    model_calls: Optional[int] = None
+    tool_calls: Optional[int] = None
+    # True when the agent loop exhausted max_tool_iterations and a tool-free
+    # answer had to be forced (the agent didn't converge on its own).
+    forced_final_answer: Optional[bool] = None
+    # True when the final answer was cut off at max_new_tokens rather than
+    # ending on an EOS token.
+    final_answer_truncated: Optional[bool] = None
+    # Peak CUDA memory (MB) over the request, summed across visible GPUs; 0.0 on
+    # CPU. The headline metric for comparing quantization / pruning configs.
+    peak_gpu_memory_mb: Optional[float] = None
+    # Per-turn breakdown ({input_tokens, output_tokens, time_s, hit_token_budget}
+    # per model call) so agent runs are inspectable turn by turn.
+    per_call: Optional[List[dict]] = None
 
 
 class GenerateResponse(BaseModel):
