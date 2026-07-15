@@ -25,11 +25,17 @@ from pathlib import Path
 
 THIS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = THIS_DIR.parent.parent
-RESULTS_DIR = THIS_DIR / "results"
-PLOTS_DIR = THIS_DIR / "plots"
-ITERATIVE_RESULTS_DIR = THIS_DIR.parent / "iterative" / "results"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+
+from security_eval.paths import scoped_dir  # noqa: E402
+
+# scoped_dir() nests these under $SECURITY_RUN_TAG if set, matching
+# run_agent_experiment.py, so a fix-up run lands in - and reads from - the
+# same model's folder.
+RESULTS_DIR = scoped_dir(THIS_DIR / "results")
+PLOTS_DIR = scoped_dir(THIS_DIR / "plots")
+ITERATIVE_RESULTS_DIR = scoped_dir(THIS_DIR.parent / "iterative" / "results")
 
 from security_eval import (  # noqa: E402
     AGENT_CHECK_SUPPORTED_CATEGORIES_CPP,

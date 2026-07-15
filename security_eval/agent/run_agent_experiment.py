@@ -47,13 +47,22 @@ from pathlib import Path
 
 THIS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = THIS_DIR.parent.parent
-RESULTS_DIR = THIS_DIR / "results"
-PLOTS_DIR = THIS_DIR / "plots"
-ITERATIVE_RESULTS_DIR = THIS_DIR.parent / "iterative" / "results"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 import pandas as pd  # noqa: E402
+
+from security_eval.paths import scoped_dir  # noqa: E402
+
+# scoped_dir() nests these under $SECURITY_RUN_TAG if set, so different
+# models' runs (e.g. security.sh on Kaggle, once per model) don't overwrite
+# each other - unset (the default) keeps the plain results/plots dirs.
+# ITERATIVE_RESULTS_DIR gets the SAME tag, so the Mode A/B comparison plots
+# automatically read the iterative results from THIS model's run, not
+# whatever happens to be sitting in the untagged folder.
+RESULTS_DIR = scoped_dir(THIS_DIR / "results")
+PLOTS_DIR = scoped_dir(THIS_DIR / "plots")
+ITERATIVE_RESULTS_DIR = scoped_dir(THIS_DIR.parent / "iterative" / "results")
 
 from security_eval import (  # noqa: E402
     AGENT_ALL_TASKS,
