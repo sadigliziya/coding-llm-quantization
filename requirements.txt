@@ -41,3 +41,11 @@ pandas>=2.0
 matplotlib>=3.8
 tqdm>=4.65
 datasets>=2.19
+bandit>=1.7
+semgrep>=1.60
+flawfinder>=2.0
+dlint>=0.14
+flake8>=7.0
+
+# NOTE: cppcheck is a system package, not a Python one - it can't go here.
+# security.sh installs it separately via `apt-get install -y cppcheck`.
