@@ -526,6 +526,16 @@ def _parse_qwen3_coder(text: str) -> Tuple[str, List[Dict]]:
     return content, calls
 
 
+# Fallback for models that skip tool_call_re's tags entirely and instead wrap
+# the call in a plain markdown code fence, e.g. ```json\n{...}\n``` - live
+# verified against Qwen2.5-Coder-7B-int8 on Kaggle (see
+# security_eval/agent/tool_call_format_findings.md). Anchored to the whole (stripped)
+# text rather than searched, so it only strips a fence that wraps the ENTIRE
+# turn - a fenced JSON snippet embedded in a longer explanation is left alone,
+# same as the bare-JSON fallback below only firing when the whole turn is JSON.
+_FENCED_JSON_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
+
+
 def _parse_tool_calls(text: str, tool_call_re: "re.Pattern") -> Tuple[str, List[Dict]]:
     """Split model output into (assistant_content, tool_calls).
 
@@ -535,9 +545,10 @@ def _parse_tool_calls(text: str, tool_call_re: "re.Pattern") -> Tuple[str, List[
 
     ``tool_call_re`` is the model's tool-call syntax (from the config), a
     compiled regex whose group(1) is the tool-call JSON. Recognises one or more
-    such blocks, and falls back to a bare top-level JSON object with a ``name``
-    field for models that omit the wrapper. Malformed blocks are ignored rather
-    than erroring: a half-formed call is treated as plain text.
+    such blocks, and falls back to a bare top-level JSON object - optionally
+    wrapped in a ```json code fence - with a ``name`` field for models that
+    omit the configured wrapper. Malformed blocks are ignored rather than
+    erroring: a half-formed call is treated as plain text.
     """
     matches = list(tool_call_re.finditer(text))
     if matches:
@@ -547,8 +558,12 @@ def _parse_tool_calls(text: str, tool_call_re: "re.Pattern") -> Tuple[str, List[
             return content, calls
         return text, []
 
-    # Fallback: some models emit a bare JSON object with no wrapping tags.
+    # Fallback: some models emit a bare JSON object with no wrapping tags, or
+    # only wrap it in a markdown code fence instead of tool_call_re's tags.
     stripped = text.strip()
+    fence_match = _FENCED_JSON_RE.match(stripped)
+    if fence_match:
+        stripped = fence_match.group(1).strip()
     if stripped.startswith("{") and '"name"' in stripped:
         calls = _decode_calls([stripped])
         if calls:
