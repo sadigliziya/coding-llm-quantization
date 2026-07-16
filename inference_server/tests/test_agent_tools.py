@@ -659,6 +659,35 @@ def test_parse_json_looking_prose_is_not_a_call():
     assert content == 'Here is code: {"foo": 1} done'
 
 
+def test_parse_fenced_json_object():
+    # Some models (live-verified: Qwen2.5-Coder-7B-int8) wrap the bare JSON
+    # call in a markdown code fence instead of the configured tag pattern.
+    content, calls = _parse()('```json\n{"name": "a", "arguments": {"y": 2}}\n```')
+    assert content == ""
+    assert calls == [{"name": "a", "arguments": {"y": 2}}]
+
+
+def test_parse_fenced_json_object_without_json_language_tag():
+    content, calls = _parse()('```\n{"name": "a", "arguments": {}}\n```')
+    assert calls == [{"name": "a", "arguments": {}}]
+
+
+def test_parse_fenced_malformed_json_is_treated_as_text():
+    text = '```json\n{not valid json}\n```'
+    content, calls = _parse()(text)
+    assert calls == []
+    assert content == text
+
+
+def test_parse_fenced_prose_is_not_a_call():
+    # A fence that isn't JSON at all (e.g. a fenced code snippet in an
+    # explanation) must not be mistaken for a tool call.
+    text = '```python\nprint(1)\n```'
+    content, calls = _parse()(text)
+    assert calls == []
+    assert content == text
+
+
 def test_parse_honours_a_custom_pattern():
     # A model with different tool-call syntax is supported by configuring the
     # pattern; the parser is pattern-agnostic.
