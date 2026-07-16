@@ -25,6 +25,10 @@ from .metrics import pass_at_k, aggregate_pass_at_k
 class ResultRow:
     config_id: str
     dataset: str
+    # The benchmark's language ("python" | "cpp"). Recorded per row so results are
+    # self-describing: language is a dimension of the study now, and downstream
+    # readers (plot_results.py) should not have to infer it from dataset names.
+    language: str
     task_id: str
     sample_idx: int
     passed: bool
@@ -98,9 +102,10 @@ def evaluate(
                 g = grade(code, p, timeout=timeout)
                 c += int(g.passed)
                 row = ResultRow(
-                    config_id=resp.config_id, dataset=p.dataset, task_id=p.task_id,
-                    sample_idx=s, passed=g.passed, error_type=g.error_type,
-                    detail=g.detail, prompt_version=PROMPT_VERSION,
+                    config_id=resp.config_id, dataset=p.dataset, language=p.language,
+                    task_id=p.task_id, sample_idx=s, passed=g.passed,
+                    error_type=g.error_type, detail=g.detail,
+                    prompt_version=PROMPT_VERSION,
                 )
                 rows.append(row)
                 if sink is not None:

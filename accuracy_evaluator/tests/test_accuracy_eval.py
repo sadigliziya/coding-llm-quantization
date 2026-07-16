@@ -478,6 +478,20 @@ class TestRunnerStreaming(unittest.TestCase):
         evaluate(server, [_PROBLEM], n_samples=1)
         self.assertEqual(server.requests[0].generation_params["max_tokens"], 512)
 
+    def test_rows_record_the_language(self):
+        """Results are self-describing: plot_results.py splits Python from C++ on
+        this rather than guessing from dataset names."""
+        server = _RecordingServer()
+        result = evaluate(server, [_PROBLEM], n_samples=1)
+        self.assertEqual(result["rows"][0]["language"], "python")
+
+    def test_cpp_rows_record_cpp(self):
+        server = _RecordingServer()
+        problem = Problem("T/c", "humaneval_cpp", "cpp", "int f() {", "f",
+                          "}\nint main(){}\n", "")
+        result = evaluate(server, [problem], n_samples=1)
+        self.assertEqual(result["rows"][0]["language"], "cpp")
+
     def test_rows_survive_a_crash_mid_run(self):
         """A full run is hours long on a preemptible Kaggle session. Rows are
         flushed as they are graded, so a crash at problem N leaves the first

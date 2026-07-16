@@ -247,9 +247,14 @@ fi
 # Plot whatever was graded. Rows are streamed to the JSONL as they are produced,
 # so even a run that died partway leaves a valid file worth plotting - hence this
 # is gated on the file existing, not on experiment_rc.
+#
+# --by-language keeps Python and C++ in separate folders (plots/python/,
+# plots/cpp/): they answer different questions, and a C++ bar sitting next to the
+# Python ones invites reading a language gap as a quantization effect.
 if [ -s "$RESULTS_JSONL" ]; then
-    echo "Plotting -> $OUT_DIR/plots"
-    ( cd accuracy_evaluator && python plot_results.py "$RESULTS_JSONL" --outdir "$OUT_DIR/plots" ) \
+    echo "Plotting -> $OUT_DIR/plots/<language>/"
+    ( cd accuracy_evaluator && python plot_results.py "$RESULTS_JSONL" \
+        --outdir "$OUT_DIR/plots" --by-language ) \
         || echo "WARNING: plotting failed (the results JSONL is still intact)."
 else
     echo "WARNING: no results were written to $RESULTS_JSONL - nothing to plot."
@@ -258,5 +263,5 @@ fi
 echo ""
 echo "=== Accuracy evaluation finished (exit $experiment_rc) ==="
 echo "  results: $RESULTS_JSONL"
-echo "  plots:   $OUT_DIR/plots"
+echo "  plots:   $OUT_DIR/plots/{python,cpp}/"
 exit "$experiment_rc"

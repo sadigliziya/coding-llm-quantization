@@ -86,12 +86,13 @@ extractor would have to read past.
 
 Results and plots go to `/kaggle/working/accuracy/$RUN_TAG/` — outside the cloned
 repo, because on Kaggle only `/kaggle/working` survives the session — namespaced
-per run so the four notebooks don't overwrite each other. `$RUN_TAG` also becomes
-the `config_id` on every result row, i.e. the plot legend. Once the four runs are
-downloaded, one command draws the comparison:
+per run so the four notebooks don't overwrite each other. Plots land in
+`plots/python/` and `plots/cpp/`. `$RUN_TAG` also becomes the `config_id` on every
+result row, i.e. the plot legend. Once the four runs are downloaded, one command
+draws the comparison:
 
 ```bash
-python plot_results.py */results_live.jsonl --outdir plots_comparison
+python plot_results.py */results_live.jsonl --outdir plots_comparison --by-language
 ```
 
 Knobs: `RUN_TAG`, `ACCURACY_OUT_DIR`, `DATASETS`, `LIMIT`, `MAX_TOKENS`,
@@ -174,8 +175,15 @@ write (it never touches the evaluator or the result schema) and renders two PNGs
   `config_id` (accuracy per benchmark, incl. the HumanEval → HumanEval+ effect).
 
 It takes one or more result files (rows are grouped by their existing `config_id`)
-and, optionally, `--outdir`. Only dependency is **matplotlib** (already required);
-aggregation uses the standard library.
+and, optionally, `--outdir` and `--by-language`. Only dependency is **matplotlib**
+(already required); aggregation uses the standard library.
+
+`--by-language` writes `<outdir>/python/` and `<outdir>/cpp/` instead of one mixed
+set — the two languages answer different questions, and a C++ bar sitting next to
+the Python ones invites reading a language gap as a quantization effect. It also
+keeps the taxonomy honest: `syntax_error` means "failed to compile" in C++ but
+"failed to parse" in Python. Rows carry `language`; files written before that
+field existed fall back to the dataset name, so old results still plot.
 
 ```bash
 # after run_demo.py — three mock configs side by side

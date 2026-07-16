@@ -17,6 +17,15 @@ Usage (one or more result files; rows are grouped by their existing config_id):
     python plot_results.py results_oracle.jsonl results_buggy.jsonl results_empty.jsonl
     python plot_results.py results_*.jsonl --outdir plots
 
+    # Python and C++ plotted separately, into <outdir>/python/ and <outdir>/cpp/
+    python plot_results.py results_live.jsonl --outdir plots --by-language
+
+--by-language keeps the two languages apart because they answer different
+questions: mixing a C++ bar in beside the Python ones invites reading a
+language gap as a quantization effect. It also keeps the error taxonomy honest,
+since `syntax_error` means "failed to compile" in C++ and "failed to parse" in
+Python.
+
 Only dependency beyond the standard library is matplotlib (already required by
 this project); aggregation uses json + collections, so pandas is not needed.
 """
@@ -51,7 +60,34 @@ ERROR_COLORS = {
 }
 
 # Preferred dataset order; present datasets outside this list are appended sorted.
-DATASET_ORDER = ["humaneval", "humaneval_plus", "mbpp", "mbpp_plus"]
+DATASET_ORDER = ["humaneval", "humaneval_plus", "mbpp", "mbpp_plus",
+                 "humaneval_cpp", "mbpp_cpp"]
+
+# Order languages are emitted in, so folders and logs read consistently.
+LANGUAGE_ORDER = ["python", "cpp"]
+
+
+def language_of(row: dict) -> str:
+    """The row's language.
+
+    `language` is written by runner.ResultRow, but result files produced before
+    it existed do not carry it — fall back to the dataset name so old JSONL
+    still plots instead of erroring or collapsing into one bucket.
+    """
+    language = row.get("language")
+    if language:
+        return language
+    return "cpp" if str(row.get("dataset", "")).endswith("_cpp") else "python"
+
+
+def group_by_language(rows: list[dict]) -> dict[str, list[dict]]:
+    """rows split per language, in LANGUAGE_ORDER (unknown languages appended)."""
+    grouped: dict[str, list[dict]] = defaultdict(list)
+    for r in rows:
+        grouped[language_of(r)].append(r)
+    ordered = [l for l in LANGUAGE_ORDER if l in grouped] + \
+              sorted(l for l in grouped if l not in LANGUAGE_ORDER)
+    return {l: grouped[l] for l in ordered}
 
 
 def fail(message: str) -> "None":
@@ -222,23 +258,37 @@ def parse_args() -> argparse.Namespace:
         "--outdir", default=".",
         help="Directory to write the PNG files into (default: current directory).",
     )
+    parser.add_argument(
+        "--by-language", action="store_true",
+        help="Plot each language separately, into <outdir>/<language>/ "
+             "(e.g. plots/python/, plots/cpp/) instead of one mixed set.",
+    )
     return parser.parse_args()
+
+
+def _render(rows: list[dict], outdir: Path, label: str = "") -> None:
+    outdir.mkdir(parents=True, exist_ok=True)
+    configs = _ordered_configs(rows)
+    where = f"[{label}] " if label else ""
+    print(f"{where}{len(rows)} rows across {len(configs)} config(s): {', '.join(configs)}")
+    for out in (plot_error_types(rows, outdir), plot_pass_at_1(rows, outdir)):
+        print(f"{where}Wrote {out}")
 
 
 def main() -> None:
     args = parse_args()
     rows = load_rows(args.paths)
-
     outdir = Path(args.outdir)
-    outdir.mkdir(parents=True, exist_ok=True)
 
-    configs = _ordered_configs(rows)
-    print(f"Loaded {len(rows)} rows across {len(configs)} config(s): {', '.join(configs)}")
+    if not args.by_language:
+        print(f"Loaded {len(rows)} rows")
+        _render(rows, outdir)
+        return
 
-    p1 = plot_error_types(rows, outdir)
-    p2 = plot_pass_at_1(rows, outdir)
-    print(f"Wrote {p1}")
-    print(f"Wrote {p2}")
+    grouped = group_by_language(rows)
+    print(f"Loaded {len(rows)} rows across {len(grouped)} language(s): {', '.join(grouped)}")
+    for language, language_rows in grouped.items():
+        _render(language_rows, outdir / language, label=language)
 
 
 if __name__ == "__main__":
