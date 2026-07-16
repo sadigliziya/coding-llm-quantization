@@ -181,6 +181,46 @@ def load_mbpp_plus(limit: int | None = None) -> list[Problem]:
 _DEF_RE = re.compile(r"^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(", re.MULTILINE)
 
 
+# MultiPL-E's generated C++ harness always names the function under test in a
+# `auto candidate = <entry>;` line (verified: 161/161 humaneval-cpp and 397/397
+# mbpp-cpp rows). That is a far more reliable source than parsing a C++ signature
+# out of the prompt, or splitting the `name` field ("HumanEval_0_has_close_elements").
+_MULTIPL_E_ENTRY_RE = re.compile(r"auto\s+candidate\s*=\s*([A-Za-z_]\w*)\s*;")
+
+
+def _normalize_multipl_e_rows(rows: list[dict[str, Any]], dataset: str,
+                              language: str) -> list[Problem]:
+    """MultiPL-E rows -> the common Problem schema.
+
+    Shape differs from the Python benchmarks in one way that drives the whole
+    C++ path: `prompt` ends with an OPEN function body (includes, a doc comment,
+    the signature, and a trailing `{`), and `tests` opens with the matching `}`
+    before its `int main()`. So a runnable program is prompt + completion +
+    tests, not code + tests. grader._build_program owns that assembly.
+
+    There is no canonical/reference solution in MultiPL-E — hence
+    canonical_solution="" — so the mock's oracle mode cannot be used to establish
+    a ceiling for C++ the way it is for Python. See the README.
+    """
+    problems = []
+    for r in rows:
+        m = _MULTIPL_E_ENTRY_RE.search(r["tests"])
+        if not m:
+            # Every known row has it; skip rather than grade against an entry
+            # point we had to guess.
+            continue
+        problems.append(Problem(
+            task_id=r["name"],
+            dataset=dataset,
+            language=language,
+            prompt=r["prompt"],
+            entry_point=m.group(1),
+            test_code=r["tests"],
+            canonical_solution="",
+        ))
+    return problems
+
+
 def _guess_entry_point(row: dict[str, Any]) -> str:
     """MBPP rows sometimes lack an explicit entry_point; derive it from `code`.
 
@@ -212,13 +252,41 @@ def _guess_entry_point(row: dict[str, Any]) -> str:
     return defined[-1]
 
 
+# MultiPL-E (nuprl/MultiPL-E): the same HumanEval / MBPP problems transpiled to
+# C++, with a generated C++ test harness. This is the "other language" axis — the
+# accuracy counterpart to security_eval's C++ coverage. Needs a g++ on PATH to
+# grade (see sandbox.run_cpp); preinstalled on Kaggle/Colab.
+def load_humaneval_cpp(limit: int | None = None) -> list[Problem]:
+    rows, source = _load_rows("nuprl/MultiPL-E", "humaneval-cpp", "test", "sample_humaneval_cpp.jsonl")
+    problems = _normalize_multipl_e_rows(rows, "humaneval_cpp", "cpp")
+    if limit:
+        problems = problems[:limit]
+    print(f"[loader] humaneval_cpp: {len(problems)} problems from {source}")
+    return problems
+
+
+def load_mbpp_cpp(limit: int | None = None) -> list[Problem]:
+    rows, source = _load_rows("nuprl/MultiPL-E", "mbpp-cpp", "test", "sample_mbpp_cpp.jsonl")
+    problems = _normalize_multipl_e_rows(rows, "mbpp_cpp", "cpp")
+    if limit:
+        problems = problems[:limit]
+    print(f"[loader] mbpp_cpp: {len(problems)} problems from {source}")
+    return problems
+
+
 # Registry so callers can pick datasets by name (e.g. from a CLI/config).
 LOADERS = {
     "humaneval": load_humaneval,
     "mbpp": load_mbpp,
     "humaneval_plus": load_humaneval_plus,
     "mbpp_plus": load_mbpp_plus,
+    "humaneval_cpp": load_humaneval_cpp,
+    "mbpp_cpp": load_mbpp_cpp,
 }
+
+# The Python-only subset. The mock's oracle mode needs a canonical solution to
+# replay, and MultiPL-E ships none, so the offline demo covers these only.
+PYTHON_LOADERS = ("humaneval", "mbpp", "humaneval_plus", "mbpp_plus")
 
 
 def load_all(limit: int | None = None) -> list[Problem]:

@@ -13,6 +13,12 @@ Modes:
   "oracle" — returns the canonical solution (expect pass@1 = 1.0)
   "buggy"  — returns a stub that compiles but fails tests (expect failures)
   "empty"  — returns prose with no code (expect "no_code")
+
+Python-only in practice: every mode replays `canonical_solution`, and the C++
+benchmarks (MultiPL-E) ship none — there is no reference implementation to
+replay, and the "buggy" stub below is Python syntax. Feed it the Python datasets
+(datasets_loader.PYTHON_LOADERS); the C++ path is exercised against a live model,
+or in the tests via a hand-written C++ fixture.
 """
 from __future__ import annotations
 
@@ -41,8 +47,11 @@ class MockInferenceServer:
         HumanEval-style canonical solutions (HumanEval and HumanEval+) are just a
         body to append under the prompt's signature; MBPP-style ones are already a
         complete function. Detect which by checking whether the canonical already
-        defines the entry point, so this stays correct as new datasets are added."""
-        if defines_entry_point(p.canonical_solution, p.entry_point):
+        defines the entry point, so this stays correct as new datasets are added.
+
+        NOTE: MultiPL-E (the C++ benchmarks) ships no canonical solution, so
+        oracle mode is meaningless there — see MockInferenceServer's docstring."""
+        if defines_entry_point(p.canonical_solution, p.entry_point, p.language):
             return p.canonical_solution
         return p.prompt + p.canonical_solution
 

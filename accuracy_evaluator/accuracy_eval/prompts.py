@@ -24,22 +24,30 @@ from __future__ import annotations
 from .contract import Problem
 from .extract import defines_entry_point
 
-PROMPT_VERSION = "v2"
+PROMPT_VERSION = "v3"
 
-# HumanEval-shaped: `prompt` is already code, so ask for a completion.
+# How each language is named to the model, and how its fences are tagged.
+_LANGUAGES = {
+    "python": {"name": "Python", "fence": "python"},
+    "cpp": {"name": "C++", "fence": "cpp"},
+}
+
+# HumanEval-shaped: `prompt` is already code, so ask for a completion. Also the
+# shape MultiPL-E's C++ takes — its prompt is includes + a doc comment + the
+# signature.
 _COMPLETION_INSTRUCTION = (
-    "Complete the following Python function. "
+    "Complete the following {language} function. "
     "Return ONLY the complete function implementation, no explanation.\n\n"
     "{body}\n"
 )
 
 # MBPP-shaped: `prompt` is prose, so the tests must carry the required name.
 _DESCRIPTION_INSTRUCTION = (
-    "You are an expert Python programmer. Write a Python function for this task:\n\n"
+    "You are an expert {language} programmer. Write a {language} function for this task:\n\n"
     "{body}\n\n"
     "Your code must pass these tests, so use exactly the function name and "
     "signature that they call:\n\n"
-    "```python\n{tests}\n```\n\n"
+    "```{fence}\n{tests}\n```\n\n"
     "Return ONLY the complete function implementation, no explanation.\n"
 )
 
@@ -52,10 +60,13 @@ def build_prompt(problem: Problem) -> str:
     so a newly registered benchmark gets the right shape without touching this
     file (the same test `mock_server._materialize` uses).
     """
-    if defines_entry_point(problem.prompt, problem.entry_point):
-        return _COMPLETION_INSTRUCTION.format(body=problem.prompt)
+    lang = _LANGUAGES.get(problem.language, _LANGUAGES["python"])
+    if defines_entry_point(problem.prompt, problem.entry_point, problem.language):
+        return _COMPLETION_INSTRUCTION.format(language=lang["name"], body=problem.prompt)
     # prompt_tests, NOT test_code: for MBPP+ the graded harness is ~9KB of
     # generated cases with every expected output inlined. Showing that would both
     # bloat the prompt and hand the model the answers.
     tests = (problem.prompt_tests or problem.test_code).strip()
-    return _DESCRIPTION_INSTRUCTION.format(body=problem.prompt, tests=tests)
+    return _DESCRIPTION_INSTRUCTION.format(
+        language=lang["name"], fence=lang["fence"], body=problem.prompt, tests=tests
+    )

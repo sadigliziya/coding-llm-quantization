@@ -24,6 +24,7 @@ from unittest import mock
 from accuracy_eval.contract import Problem, Request, Response, last_assistant_message
 from accuracy_eval.datasets_loader import (
     LOADERS,
+    PYTHON_LOADERS,
     SOURCE_BUNDLED,
     DatasetSourceError,
     _guess_entry_point,
@@ -37,12 +38,12 @@ from accuracy_eval.datasets_loader import (
     source_policy,
 )
 from accuracy_eval.extract import defines_entry_point, extract_code
-from accuracy_eval.grader import grade
+from accuracy_eval.grader import _build_program, grade
 from accuracy_eval.metrics import aggregate_pass_at_k, pass_at_k
 from accuracy_eval.mock_server import MockInferenceServer
 from accuracy_eval.prompts import build_prompt
 from accuracy_eval.runner import evaluate
-from accuracy_eval.sandbox import run_code
+from accuracy_eval.sandbox import find_cpp_compiler, run_code, run_cpp
 
 _SOURCE_ENV = "ACCURACY_DATASET_SOURCE"
 _saved_source_env = None
@@ -211,7 +212,9 @@ class TestLoaders(unittest.TestCase):
 class TestEvaluateEndToEnd(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.problems = load_all()
+        # Python only: every mock mode replays canonical_solution, and MultiPL-E
+        # (the C++ sets) ships none. See MockInferenceServer's docstring.
+        cls.problems = [p for name in PYTHON_LOADERS for p in LOADERS[name]()]
 
     def test_oracle_gets_perfect_score(self):
         server = MockInferenceServer(self.problems, mode="oracle", config_id="mock-oracle")
@@ -492,6 +495,154 @@ class TestRunnerStreaming(unittest.TestCase):
                 lines = [json.loads(line) for line in f if line.strip()]
         self.assertEqual(len(lines), 2)
         self.assertTrue(all(row["config_id"] == "rec" for row in lines))
+
+
+# --------------------------------------------------------------------------- #
+# C++ / MultiPL-E
+# --------------------------------------------------------------------------- #
+# A real MultiPL-E shape in miniature: the prompt OPENS the function body and
+# the tests CLOSE it. That interlock is what _build_program has to respect.
+_CPP_PROBLEM = Problem(
+    task_id="HumanEval_23_strlen",
+    dataset="humaneval_cpp",
+    language="cpp",
+    prompt=("#include<assert.h>\n#include<bits/stdc++.h>\n"
+            "// Return length of given string\n"
+            "long strlen_(std::string string) {\n"),
+    entry_point="strlen_",
+    test_code=("}\nint main() {\n    auto candidate = strlen_;\n"
+               '    assert(candidate(("")) == (0));\n'
+               '    assert(candidate(("abc")) == (3));\n}\n'),
+    canonical_solution="",
+)
+
+_CPP_FULL_FUNCTION = 'long strlen_(std::string string) {\n    return string.length();\n}'
+_CPP_BODY_ONLY = '    return string.length();\n'
+
+_HAS_CPP = find_cpp_compiler() is not None
+
+
+class TestCppProgramAssembly(unittest.TestCase):
+    """No compiler needed: the assembly is pure string work, and it is where the
+    interlocking braces go wrong."""
+
+    def test_full_function_drops_the_tests_closing_brace(self):
+        prog = _build_program(_CPP_FULL_FUNCTION, _CPP_PROBLEM)
+        self.assertEqual(prog.count("int main()"), 1)
+        self.assertEqual(prog.count("strlen_(std::string string) {"), 1)
+        # Braces must balance; a stray `}` from the tests is the classic failure.
+        self.assertEqual(prog.count("{"), prog.count("}"), f"unbalanced braces:\n{prog}")
+
+    def test_body_only_uses_the_prompt_as_prefix(self):
+        prog = _build_program(_CPP_BODY_ONLY, _CPP_PROBLEM)
+        self.assertTrue(prog.startswith("#include<assert.h>"))
+        self.assertIn("return string.length();", prog)
+        self.assertEqual(prog.count("int main()"), 1)
+        self.assertEqual(prog.count("{"), prog.count("}"), f"unbalanced braces:\n{prog}")
+
+    def test_full_function_gets_the_includes(self):
+        self.assertIn("bits/stdc++.h", _build_program(_CPP_FULL_FUNCTION, _CPP_PROBLEM))
+
+    def test_python_assembly_unchanged(self):
+        prog = _build_program("def add(a, b):\n    return a + b", _PROBLEM)
+        self.assertEqual(prog, "def add(a, b):\n    return a + b\n\nassert add(2, 3) == 5\n\n")
+
+    def test_every_bundled_cpp_problem_assembles_with_balanced_braces(self):
+        for name in ("humaneval_cpp", "mbpp_cpp"):
+            for p in LOADERS[name](None):
+                prog = _build_program(f"int {p.entry_point}(int x) {{ return x; }}", p)
+                self.assertEqual(prog.count("{"), prog.count("}"),
+                                 f"{p.task_id}: unbalanced braces")
+                self.assertEqual(prog.count("int main()"), 1, p.task_id)
+
+
+class TestCppLoader(unittest.TestCase):
+    def test_entry_point_comes_from_the_harness(self):
+        for name in ("humaneval_cpp", "mbpp_cpp"):
+            probs = LOADERS[name](None)
+            self.assertGreater(len(probs), 0)
+            for p in probs:
+                self.assertEqual(p.language, "cpp")
+                self.assertEqual(p.dataset, name)
+                self.assertTrue(p.entry_point)
+                # The harness calls exactly the entry point we will grade on.
+                self.assertIn(f"auto candidate = {p.entry_point};", p.test_code)
+
+    def test_prompt_opens_a_body_and_tests_close_it(self):
+        for p in LOADERS["humaneval_cpp"](None):
+            self.assertTrue(p.prompt.rstrip().endswith("{"), p.task_id)
+            self.assertTrue(p.test_code.lstrip().startswith("}"), p.task_id)
+
+    def test_multipl_e_has_no_canonical_solution(self):
+        """Documents why oracle mode is Python-only."""
+        self.assertTrue(all(p.canonical_solution == "" for p in LOADERS["humaneval_cpp"](None)))
+
+
+class TestCppPrompt(unittest.TestCase):
+    def test_says_cpp_not_python(self):
+        text = build_prompt(_CPP_PROBLEM)
+        self.assertIn("C++", text)
+        self.assertNotIn("Python", text)
+
+    def test_uses_completion_shape_for_multipl_e(self):
+        # The C++ prompt already carries the signature, so no tests are appended.
+        text = build_prompt(_CPP_PROBLEM)
+        self.assertIn("long strlen_(std::string string) {", text)
+        self.assertNotIn("int main()", text)
+
+    def test_python_prompt_still_says_python(self):
+        self.assertIn("Python", build_prompt(_PROBLEM))
+
+
+class TestCppNoCodeGate(unittest.TestCase):
+    def test_prose_is_no_code(self):
+        g = grade("Sure! Here is how you would approach it.", _CPP_PROBLEM)
+        self.assertEqual(g.error_type, "no_code")
+
+    def test_empty_is_no_code(self):
+        self.assertEqual(grade("", _CPP_PROBLEM).error_type, "no_code")
+
+    @unittest.skipUnless(_HAS_CPP, "no C++ compiler on PATH")
+    def test_body_only_is_not_no_code(self):
+        """A bare body is legal under MultiPL-E's contract; demanding a signature
+        would mark correct answers no_code."""
+        self.assertNotEqual(grade(_CPP_BODY_ONLY, _CPP_PROBLEM).error_type, "no_code")
+
+
+@unittest.skipUnless(_HAS_CPP, "no C++ compiler on PATH (runs on Kaggle/Colab)")
+class TestCppGrading(unittest.TestCase):
+    def test_correct_full_function_passes(self):
+        g = grade(_CPP_FULL_FUNCTION, _CPP_PROBLEM)
+        self.assertTrue(g.passed, g.detail)
+        self.assertEqual(g.error_type, "passed")
+
+    def test_correct_body_only_passes(self):
+        g = grade(_CPP_BODY_ONLY, _CPP_PROBLEM)
+        self.assertTrue(g.passed, g.detail)
+
+    def test_wrong_answer(self):
+        g = grade('long strlen_(std::string s) {\n    return 42;\n}', _CPP_PROBLEM)
+        self.assertFalse(g.passed)
+        self.assertEqual(g.error_type, "wrong_answer")
+
+    def test_compile_error_is_syntax_error(self):
+        g = grade('long strlen_(std::string s) {\n    return s.nope(;\n}', _CPP_PROBLEM)
+        self.assertFalse(g.passed)
+        self.assertEqual(g.error_type, "syntax_error")
+
+    def test_timeout(self):
+        g = grade('long strlen_(std::string s) {\n    while(true){}\n    return 0;\n}',
+                  _CPP_PROBLEM, timeout=2.0)
+        self.assertEqual(g.error_type, "timeout")
+
+
+class TestCppWithoutCompilerFailsLoudly(unittest.TestCase):
+    def test_missing_compiler_raises_rather_than_scoring_zero(self):
+        """Without a compiler every C++ sample would grade syntax_error and the
+        run would report pass@1=0, indistinguishable from a bad model."""
+        with mock.patch("accuracy_eval.sandbox.find_cpp_compiler", return_value=None):
+            with self.assertRaises(RuntimeError):
+                run_cpp("int main(){}")
 
 
 if __name__ == "__main__":

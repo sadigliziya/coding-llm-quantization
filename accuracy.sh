@@ -34,7 +34,11 @@
 #                       A Kaggle notebook with internet DISABLED will fail here -
 #                       that is the point. Enable internet for the notebook.
 #   DATASETS="humaneval humaneval_plus"
-#                       which benchmarks to run (default: all four, ~963 problems)
+#                       which benchmarks to run. Default is ALL SIX (~1521
+#                       problems: 963 Python + 558 C++), which is a long run -
+#                       see the note below. Valid names:
+#                         Python: humaneval mbpp humaneval_plus mbpp_plus
+#                         C++   : humaneval_cpp mbpp_cpp   (MultiPL-E; needs g++)
 #   LIMIT=2             first N problems per dataset. Smoke test only - the run
 #                       is then NOT a reportable score.
 #   MAX_TOKENS=512      generation budget per sample; the main runtime lever.
@@ -46,8 +50,15 @@
 #   INFERENCE_SERVER_LOG_DIR / _HOST / _PORT
 #
 # Smoke test first (~2 min), then the real run:
-#   DATASETS=humaneval LIMIT=2 bash accuracy.sh <model>
+#   DATASETS="humaneval mbpp humaneval_cpp" LIMIT=2 bash accuracy.sh <model>
 #   bash accuracy.sh <model>
+#
+# On runtime: all six datasets is ~1521 sequential generations, which can exceed
+# a Kaggle session against a 7B. If it does not fit, drop MAX_TOKENS or pick a
+# subset. A defensible smaller study, rather than an arbitrary one:
+#   DATASETS="humaneval humaneval_plus humaneval_cpp"
+# i.e. the SAME 164 problems three ways - Python, Python with EvalPlus's stronger
+# tests, and C++ - so quantization is the only variable across the comparison.
 # ---------------------------------------------------------------------------
 
 # Install dependencies. The GPTQ runtime stack must go in this exact ORDER (it is
@@ -61,10 +72,18 @@
 #
 # The accuracy evaluator needs nothing beyond requirements.txt (requests for the
 # HTTP client, datasets for the benchmarks, matplotlib for the plots, tqdm for
-# the progress bar) - and no system packages, unlike security.sh's cppcheck.
+# the progress bar).
 pip install -r requirements.txt
 pip install gptqmodel optimum
 pip install "numpy<2.1" --force-reinstall
+
+# g++ is the one system package this needs: the C++ benchmarks (MultiPL-E) are
+# graded by compiling and running, and their prompts #include <bits/stdc++.h>,
+# which is GCC's. Preinstalled on Kaggle/Colab, so this is normally a no-op -
+# it's here so a plain container works too. (Same reason security.sh apt-gets
+# cppcheck: a compiler can't live in requirements.txt.) Only the C++ datasets
+# need it; the Python-only selections run fine without.
+command -v g++ >/dev/null 2>&1 || apt-get install -y g++
 
 # The model to serve is the first CLI argument, so the Kaggle notebook can hand
 # in the input path. A passed model uses the server's GPU defaults (--device
@@ -116,7 +135,8 @@ echo "=== Accuracy evaluation ==="
 echo "  model:    $MODEL_ID"
 echo "  run tag:  $TAG   (this is the config_id in the results and plots)"
 echo "  output:   $OUT_DIR"
-echo "  datasets: ${DATASETS:-all (~963 problems)}${LIMIT:+  (LIMIT=$LIMIT - SMOKE TEST, not a reportable score)}"
+echo "  datasets: ${DATASETS:-all six (~1521 problems: 963 Python + 558 C++)}${LIMIT:+  (LIMIT=$LIMIT - SMOKE TEST, not a reportable score)}"
+echo "  C++ compiler: $(command -v g++ || command -v clang++ || echo 'NONE - C++ datasets will fail fast')"
 echo "  dataset source policy: $ACCURACY_DATASET_SOURCE"
 
 # Server logs go to a file rather than /dev/null: a slow or failed model load

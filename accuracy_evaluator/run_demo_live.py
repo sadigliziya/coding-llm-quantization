@@ -31,6 +31,7 @@ import argparse
 from accuracy_eval.client import LiveInferenceServer
 from accuracy_eval.datasets_loader import LOADERS, load_all, source_policy
 from accuracy_eval.runner import evaluate
+from accuracy_eval.sandbox import find_cpp_compiler
 
 
 def show(title, result):
@@ -124,14 +125,27 @@ def main() -> None:
     print(f"Dataset source policy: {source_policy()} "
           f"(set $ACCURACY_DATASET_SOURCE=strict to refuse the offline fallback)")
 
+    # Datasets and the compiler are checked BEFORE waiting on the server, so a
+    # misconfigured run fails in seconds instead of after a multi-minute model
+    # load. Each loader prints '[loader] <name>: N problems from <source>': check
+    # that source says 'huggingface', since on a fallback to the bundled offline
+    # samples (3-4 rows each) a small --limit run looks identical to a real one.
+    # Under the 'strict' policy that fallback raises instead.
+    problems = load_problems(args.datasets, args.limit)
+
+    # The C++ sets load LAST, so without this a full run would grade all ~963
+    # Python problems first and only then hit its first C++ sample and abort.
+    if any(p.language == "cpp" for p in problems) and find_cpp_compiler() is None:
+        raise RuntimeError(
+            "The selected datasets include C++ (MultiPL-E), but no C++ compiler "
+            "is on PATH. Install g++ (`apt-get install -y g++`; preinstalled on "
+            "Kaggle/Colab), or select only the Python datasets with "
+            "--datasets humaneval mbpp humaneval_plus mbpp_plus"
+        )
+
     server = LiveInferenceServer(args.base_url, config_id=args.config_id)
     server.wait_until_ready()
 
-    # Each loader prints '[loader] <name>: N problems from <source>'. Check that
-    # source says 'huggingface': on a fallback to the bundled offline samples
-    # (3-4 rows each) a small --limit run looks identical to a real one. Under
-    # the 'strict' policy that fallback raises instead.
-    problems = load_problems(args.datasets, args.limit)
     result = evaluate(
         server, problems,
         n_samples=args.n_samples,

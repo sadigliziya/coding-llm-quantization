@@ -99,11 +99,49 @@ Knobs: `RUN_TAG`, `ACCURACY_OUT_DIR`, `DATASETS`, `LIMIT`, `MAX_TOKENS`,
 
 ### Scale
 
-The full set is **963 problems** (164 HumanEval + 257 MBPP + 164 HumanEval+ +
-378 MBPP+), sequential, one request each. Budget hours per model, and note that
-free Kaggle/Colab sessions get preempted — `MAX_TOKENS` is the main runtime
-lever, and result rows are streamed to the JSONL as they are graded, so a killed
-session still leaves everything graded so far.
+| dataset | language | n |
+|---|---|---|
+| `humaneval` | Python | 164 |
+| `mbpp` | Python | 257 |
+| `humaneval_plus` | Python | 164 |
+| `mbpp_plus` | Python | 378 |
+| `humaneval_cpp` | C++ | 161 |
+| `mbpp_cpp` | C++ | 397 |
+| **all** | | **1521** |
+
+Sequential, one request each. Budget hours per model, and note that free
+Kaggle/Colab sessions get preempted — `MAX_TOKENS` is the main runtime lever, and
+result rows are streamed to the JSONL as they are graded, so a killed session
+still leaves everything graded so far. If all six don't fit, prefer a *principled*
+subset over an arbitrary one: `DATASETS="humaneval humaneval_plus humaneval_cpp"`
+is the same 164 problems three ways (Python, stronger tests, C++), so quantization
+stays the only variable.
+
+## C++ (MultiPL-E)
+
+`humaneval_cpp` / `mbpp_cpp` come from [MultiPL-E](https://huggingface.co/datasets/nuprl/MultiPL-E),
+which transpiles the same HumanEval/MBPP problems to C++ with a generated C++
+harness. This is the "other language" axis the evaluator was seamed for, and the
+accuracy counterpart to security_eval's C++ coverage.
+
+Grading compiles with **g++** (`-std=c++17`) and runs the binary; the prompts
+`#include <bits/stdc++.h>`, which is GCC's, so g++ is preferred over clang++.
+It's preinstalled on Kaggle/Colab and `accuracy.sh` installs it if missing. With
+no compiler the run **raises** rather than scoring: every sample would otherwise
+grade `syntax_error` and pass@1 would read 0, which is indistinguishable from a
+model that can't write C++. `run_demo_live.py` preflights this before generating.
+
+Two things differ from the Python path, both inherent to MultiPL-E:
+
+- **The program is assembled differently.** MultiPL-E's `prompt` ends with an
+  *open* function body and its `tests` start with the matching `}`, so its native
+  shape is `prompt + completion + tests`. We prompt instruct-style, so the model
+  usually returns a whole function instead — `grader._build_program` detects which
+  shape came back and assembles accordingly. Both are accepted, because rejecting
+  bare bodies would mark correct answers `no_code`.
+- **There is no canonical solution.** MultiPL-E ships no reference
+  implementation, so the mock's oracle mode — and the known-ceiling check below —
+  are Python-only. `run_demo.py` uses `PYTHON_LOADERS` for that reason.
 
 ## Where datasets come from
 
@@ -184,12 +222,15 @@ off-by-one" instead of just reporting a single number.
   ever come out flat. Still open: routing *grading* to EvalPlus's own
   battle-tested sandbox for running untrusted model code — grading is already a
   pluggable seam for this.
-- **Other language**: use **MultiPL-E** (transpiles the same problems to ~18
-  languages) if time allows — Python-first, one extra language as a stretch goal.
+- **Other language**: **done** — MultiPL-E's C++ (`humaneval_cpp`, `mbpp_cpp`) is
+  wired in; see the C++ section above. The remaining ~16 MultiPL-E languages are
+  now one `LOADERS` entry each, plus a runner in `sandbox.py`.
 
 ## Extension points (already seamed for)
 
 - `grader.py` -> route to EvalPlus without touching the rest of the pipeline.
-- `datasets_loader.py` -> a MultiPL-E loader sets `language != "python"`;
-  `sandbox.py` gains a compile/run step per language.
+- `datasets_loader.py` -> `_normalize_multipl_e_rows(rows, dataset, language)` is
+  language-agnostic, so another MultiPL-E language is one loader + one `LOADERS`
+  entry; `sandbox.py` gains its compile/run step and `grader._build_program` its
+  assembly branch.
 ```
