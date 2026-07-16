@@ -12,8 +12,10 @@ from security_eval.config import CONFIG
 from security_eval.iterative.runner import (
     is_better,
     run_check_layer_ablation,
+    run_dataset_repair_experiment,
     run_experiment_with_repeats,
     run_paired_repair_comparison,
+    run_repair_from_initial_code,
     run_security_experiment,
     run_single_security_task,
 )
@@ -122,6 +124,104 @@ def test_run_single_security_task_ds3_expected_findings(monkeypatch):
     assert result["repaired_expected_vuln"] is True
 
 
+# --- run_repair_from_initial_code (Mode B: iterative side of dataset_repair_comparison) ---
+def test_run_repair_from_initial_code_never_calls_call_generator(monkeypatch):
+    # The whole point of Mode B is starting from an already-written code
+    # sample (e.g. a dataset's "rejected" solution), not generating one -
+    # call_generator must never be invoked.
+    def fail_if_called(*a, **k):
+        raise AssertionError("call_generator must not be called by run_repair_from_initial_code")
+
+    monkeypatch.setattr(runner_mod, "call_generator", fail_if_called)
+    monkeypatch.setattr(runner_mod, "call_repair_generator", lambda r, **k: _fake_response("def f():\n    return 1\n"))
+    CONFIG["run_repair"] = True
+
+    task = {"task_id": "bench_001", "category": "command_injection", "prompt": "x", "lang": "python"}
+    result = run_repair_from_initial_code(task, "import os\ndef f(cmd):\n    os.system(cmd)\n")
+    assert result["final_passed"] is True
+
+
+def test_run_repair_from_initial_code_repairs_to_passing(monkeypatch):
+    calls = {"n": 0}
+
+    def fake_call_repair_generator(request, **kwargs):
+        calls["n"] += 1
+        return _fake_response("def f():\n    return 1\n")
+
+    monkeypatch.setattr(runner_mod, "call_repair_generator", fake_call_repair_generator)
+    CONFIG["run_repair"] = True
+    CONFIG["max_repair_attempts"] = 3
+
+    task = {"task_id": "bench_001", "category": "command_injection", "prompt": "x", "lang": "python"}
+    result = run_repair_from_initial_code(task, "import os\ndef f(cmd):\n    os.system(cmd)\n")
+
+    assert result["initial_passed"] is False
+    assert result["final_passed"] is True
+    assert result["improved"] is True
+    assert calls["n"] == 1
+    # No generation call means no generation latency to report.
+    assert result["initial_latency_seconds"] is None
+    assert result["initial_code"] == "import os\ndef f(cmd):\n    os.system(cmd)\n"
+
+
+def test_run_repair_from_initial_code_no_repair_when_already_clean(monkeypatch):
+    called = {"repair": False}
+
+    def fake_repair(request, **kwargs):
+        called["repair"] = True
+        return _fake_response("x")
+
+    monkeypatch.setattr(runner_mod, "call_repair_generator", fake_repair)
+    CONFIG["run_repair"] = True
+
+    task = {"task_id": "bench_002", "category": "x", "prompt": "x", "lang": "python"}
+    result = run_repair_from_initial_code(task, "def f():\n    return 1\n")
+    assert called["repair"] is False
+    assert result["initial_passed"] is True
+    assert result["repair_attempts"] == 0
+
+
+# --- shared cross-pipeline comparison columns (source/source_index/benchmark_mode/*_total) ---
+def test_run_single_security_task_benchmark_mode_and_source_defaults(monkeypatch):
+    monkeypatch.setattr(runner_mod, "call_generator", lambda r, **k: _fake_response("def f():\n    return 1\n"))
+    task = {"task_id": "t1", "category": "x", "prompt": "x", "lang": "python"}
+    result = run_single_security_task(task)
+    assert result["benchmark_mode"] == "manual_generation_comparison"
+    assert result["source"] is None
+    assert result["source_index"] is None
+    assert result["tool_calls"] == 0
+    assert result["model_calls_total"] == 1  # 1 initial generation, no repair needed
+
+
+def test_run_repair_from_initial_code_benchmark_mode_and_source_passthrough():
+    # source/source_index come from the task dict (set by dataset_sample_to_task())
+    task = {
+        "task_id": "bench_003", "category": "x", "prompt": "x", "lang": "python",
+        "source": "CyberNative/Code_Vulnerability_Security_DPO", "source_index": 17,
+    }
+    result = run_repair_from_initial_code(task, "def f():\n    return 1\n")
+    assert result["benchmark_mode"] == "dataset_repair_comparison"
+    assert result["source"] == "CyberNative/Code_Vulnerability_Security_DPO"
+    assert result["source_index"] == 17
+    assert result["model_calls_total"] == 0  # no generation call in Mode B
+
+
+# --- run_dataset_repair_experiment ---
+def test_run_dataset_repair_experiment_returns_one_row_per_task(monkeypatch):
+    monkeypatch.setattr(runner_mod, "call_repair_generator", lambda r, **k: _fake_response("def f():\n    return 1\n"))
+    tasks_with_code = [
+        ({"task_id": "bench_000", "category": "x", "prompt": "p", "lang": "python"}, "eval(x)"),
+        ({"task_id": "bench_001", "category": "y", "prompt": "p", "lang": "python"}, "def f():\n    return 1\n"),
+    ]
+    df = run_dataset_repair_experiment(tasks_with_code)
+    assert list(df["task_id"]) == ["bench_000", "bench_001"]
+    assert all(df["benchmark_mode"] == "dataset_repair_comparison")
+    # Each row must be scored against ITS OWN initial_code, not the last one
+    # in the list (a closure late-binding bug would make both rows identical).
+    assert df.iloc[0]["initial_code"] == "eval(x)"
+    assert df.iloc[1]["initial_code"] == "def f():\n    return 1\n"
+
+
 # --- run_security_experiment ---
 def test_run_security_experiment_returns_one_row_per_task(monkeypatch):
     monkeypatch.setattr(runner_mod, "call_generator", lambda r, **k: _fake_response("def f():\n    return 1\n"))
@@ -215,27 +315,12 @@ def test_run_check_layer_ablation_no_generator_calls(monkeypatch):
         {"task_id": "b", "category": "y", "lang": "python", "final_code": "def f():\n    return 1\n"},
     ])
     result = run_check_layer_ablation(df, "Manual")
-    assert set(result["Layers"]) == {"Custom only", "Custom + Bandit", "Custom + Bandit + Semgrep"}
+    assert set(result["Layers"]) == {"Detect only", "Verify only", "Detect + Verify"}
 
 
-def test_run_check_layer_ablation_restores_config_flags_afterward(monkeypatch):
-    # The function iterates through ABLATION_CONFIGS, temporarily
-    # overwriting use_custom_checks/use_bandit/use_semgrep/use_cppcheck - it
-    # must restore the original flags afterward instead of leaving CONFIG on
-    # whichever combination happened to run last, which would silently
-    # change every evaluate_security() call made later in the same process.
-    original = {k: CONFIG[k] for k in ("use_custom_checks", "use_bandit", "use_semgrep", "use_cppcheck")}
-    df = pd.DataFrame([{"task_id": "a", "category": "x", "lang": "python", "final_code": "eval(x)"}])
-
-    run_check_layer_ablation(df, "Manual")
-
-    assert {k: CONFIG[k] for k in original} == original
-
-
-def test_run_check_layer_ablation_excludes_cppcheck_from_every_tier(monkeypatch):
-    # cppcheck defaults to on - without forcing use_cppcheck=False in every
-    # ABLATION_CONFIGS entry, a C++ row's "Custom only" tier would silently
-    # include cppcheck findings too, since it's never disabled.
+def test_run_check_layer_ablation_verify_only_excludes_cppcheck(monkeypatch):
+    # cppcheck is a detect-only tool in the new architecture - a C++ row's
+    # "Verify only" tier (Semgrep + flawfinder) must not include it.
     import security_eval.evaluator as evaluator_mod
 
     monkeypatch.setattr(
@@ -246,8 +331,8 @@ def test_run_check_layer_ablation_excludes_cppcheck_from_every_tier(monkeypatch)
 
     result = run_check_layer_ablation(df, "CPP")
 
-    custom_only = result[result["Layers"] == "Custom only"].iloc[0]
-    assert custom_only["Avg Findings"] == 0.0
+    verify_only = result[result["Layers"] == "Verify only"].iloc[0]
+    assert verify_only["Avg Findings"] == 0.0
 
 
 def test_run_check_layer_ablation_returns_a_dataframe_not_none():

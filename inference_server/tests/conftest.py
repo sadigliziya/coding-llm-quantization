@@ -30,6 +30,10 @@ import requests
 MODEL_ID = "Qwen/Qwen2.5-1.5B-Instruct"
 DEVICE = "cpu"
 DTYPE = "bfloat16"  # float16 can't generate on CPU; bfloat16 can and is lighter.
+# The server defaults --device-map to "auto" (shard across GPUs), which the
+# config validator rejects on CPU. This suite runs on CPU, so pin the only
+# placement that makes sense there: the whole model on the one device.
+DEVICE_MAP = "single"
 
 # Repo root (parent of the inference_server package) — the cwd from which
 # `python -m inference_server` can import the package. This file lives at
@@ -123,9 +127,14 @@ def _running_server(log_path: Path, tools: list[str] | None = None):
         "inference_server",
         "--model-id", MODEL_ID,
         "--device", DEVICE,
+        "--device-map", DEVICE_MAP,
         "--dtype", DTYPE,
         "--host", "127.0.0.1",
         "--port", str(port),
+        # The suite asserts the HTTP contract, not the on-disk dumps; disable
+        # dumping so test runs don't litter inference_server/dumps. Dumping is
+        # covered directly in test_dump.py.
+        "--no-dump",
     ]
     if tools:
         cmd += ["--tools", *tools]

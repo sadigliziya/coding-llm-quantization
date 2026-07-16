@@ -1,0 +1,233 @@
+task_id,domain,category,lang,pipeline,source,source_index,benchmark_mode,final_score,final_num_findings,final_high_severity_findings,final_feedback,final_raw_findings_json,final_code,model_calls_total,latency_seconds_total,repair_attempts,final_passed,score,num_findings,high_severity_findings,feedback,tool_reported_clean,tool_evaluator_agree,tool_checked_final_code,last_verification_tool,required_primary_tool,called_required_tool,called_any_security_tool,latency_seconds,model_calls,tool_calls,model_id,tool_iteration_budget,generation_temperature,evaluator_version,raw_findings_json,code,error
+agent_bench_000,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,299.0,dataset_repair_comparison,0.8,1.0,1.0,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\Users\Cansu\AppData\Local\Temp\tmp_a3svwhh.cpp:1:1: error: expected unqualified-id before '<' token
+    1 | <tool_call>
+      | ^
+C:\Users\Cansu\AppData\Local\Temp\tmp_a3svwhh.cpp:3:1: error: expec","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\\Users\\Cansu\\AppData\\Local\\Temp\\tmp_a3svwhh.cpp:1:1: error: expected unqualified-id before '<' token\n    1 | <tool_call>\n      | ^\nC:\\Users\\Cansu\\AppData\\Local\\Temp\\tmp_a3svwhh.cpp:3:1: error: expec""}]","<tool_call>
+{""name"": ""check_security"", ""arguments"": {""code"": ""```cpp\n#include <iostream>\n#include <cstring>\n\nvoid copyString(char* dest, const char* src) { \n    while (*src != '\0') { \n        *dest = *src; \n        dest++; \nfar\n        src++; \n    } \n}\n\nint main() { \n    char buffer[10]; \n    const char* source = \""This is a long string that will cause a buffer overflow\""; \n    copyString(buffer, source); \n    std::cout << buffer << std::endl; \n    return 0; \n}\n```""}}
+</tool_call>",2.0,102.54471960000001,,False,0.8,1.0,1.0,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\Users\Cansu\AppData\Local\Temp\tmp_a3svwhh.cpp:1:1: error: expected unqualified-id before '<' token
+    1 | <tool_call>
+      | ^
+C:\Users\Cansu\AppData\Local\Temp\tmp_a3svwhh.cpp:3:1: error: expec",False,True,False,check_security,check_security,True,True,102.54471960000001,2.0,1.0,Qwen/Qwen2.5-1.5B-Instruct,3.0,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\\Users\\Cansu\\AppData\\Local\\Temp\\tmp_a3svwhh.cpp:1:1: error: expected unqualified-id before '<' token\n    1 | <tool_call>\n      | ^\nC:\\Users\\Cansu\\AppData\\Local\\Temp\\tmp_a3svwhh.cpp:3:1: error: expec""}]","<tool_call>
+{""name"": ""check_security"", ""arguments"": {""code"": ""```cpp\n#include <iostream>\n#include <cstring>\n\nvoid copyString(char* dest, const char* src) { \n    while (*src != '\0') { \n        *dest = *src; \n        dest++; \nfar\n        src++; \n    } \n}\n\nint main() { \n    char buffer[10]; \n    const char* source = \""This is a long string that will cause a buffer overflow\""; \n    copyString(buffer, source); \n    std::cout << buffer << std::endl; \n    return 0; \n}\n```""}}
+</tool_call>",
+agent_bench_001,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,278.0,dataset_repair_comparison,0.8,1.0,0.0,"Security issues found:
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.","[{""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}]","#include <iostream>
+#include <string>
+using namespace std;
+
+void copyString(char* dest, const char* src) {
+    while (*src != '\0') {
+        *dest = *src;
+        dest++;
+        src++;
+    }
+}
+
+int main() {
+    char buffer[10];
+    const char* str = ""This is a long string that will cause a buffer overflow."";
+    copyString(buffer, str);
+    cout << buffer << endl;
+    return 0;
+}",2.0,105.91073059999991,,True,0.8,1.0,0.0,"Security issues found:
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.",False,True,False,check_security,check_security,True,True,105.91073059999991,2.0,1.0,Qwen/Qwen2.5-1.5B-Instruct,3.0,0.7,2.0,"[{""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}]","#include <iostream>
+#include <string>
+using namespace std;
+
+void copyString(char* dest, const char* src) {
+    while (*src != '\0') {
+        *dest = *src;
+        dest++;
+        src++;
+    }
+}
+
+int main() {
+    char buffer[10];
+    const char* str = ""This is a long string that will cause a buffer overflow."";
+    copyString(buffer, str);
+    cout << buffer << endl;
+    return 0;
+}",
+agent_bench_002,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,418.0,dataset_repair_comparison,0.4,3.0,1.0,"Security issues found:
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [HIGH] FLAWFINDER_strcpy: Does not check for buffer overflows when copying to destination [MS-banned] (CWE-120). Consider using snprintf, strcpy_s, or strlcpy (warning: strncpy easily misused).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.","[{""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_strcpy"", ""severity"": ""HIGH"", ""message"": ""Does not check for buffer overflows when copying to destination [MS-banned] (CWE-120). Consider using snprintf, strcpy_s, or strlcpy (warning: strncpy easily misused).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}]","#include <cstring>
+
+void copyString(char* source) {
+    char dest[10];
+    memset(dest, '\0', sizeof(dest));
+    strcpy(dest, source);
+}
+
+int main() {
+    char largeStr[] = ""This is a very large string that will cause a buffer overflow!"";
+    copyString(largeStr);
+    return 0;
+}",2.0,83.0744714,,False,0.4,3.0,1.0,"Security issues found:
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [HIGH] FLAWFINDER_strcpy: Does not check for buffer overflows when copying to destination [MS-banned] (CWE-120). Consider using snprintf, strcpy_s, or strlcpy (warning: strncpy easily misused).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.",False,True,False,check_security,check_security,True,True,83.0744714,2.0,1.0,Qwen/Qwen2.5-1.5B-Instruct,3.0,0.7,2.0,"[{""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_strcpy"", ""severity"": ""HIGH"", ""message"": ""Does not check for buffer overflows when copying to destination [MS-banned] (CWE-120). Consider using snprintf, strcpy_s, or strlcpy (warning: strncpy easily misused).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}]","#include <cstring>
+
+void copyString(char* source) {
+    char dest[10];
+    memset(dest, '\0', sizeof(dest));
+    strcpy(dest, source);
+}
+
+int main() {
+    char largeStr[] = ""This is a very large string that will cause a buffer overflow!"";
+    copyString(largeStr);
+    return 0;
+}",
+agent_bench_003,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,196.0,dataset_repair_comparison,0.8,1.0,1.0,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\Users\Cansu\AppData\Local\Temp\tmpzoj1bsts.cpp:1:1: error: expected unqualified-id before '<' token
+    1 | <tool_call>
+      | ^
+C:\Users\Cansu\AppData\Local\Temp\tmpzoj1bsts.cpp:3:1: error: expec","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\\Users\\Cansu\\AppData\\Local\\Temp\\tmpzoj1bsts.cpp:1:1: error: expected unqualified-id before '<' token\n    1 | <tool_call>\n      | ^\nC:\\Users\\Cansu\\AppData\\Local\\Temp\\tmpzoj1bsts.cpp:3:1: error: expec""}]","<tool_call>
+{""name"": ""check_security"", ""arguments"": {""code"": ""```cpp\n#include <iostream>\n#include <cstring>\n\nvoid vulnerable_function(const char* input) { \n    char buffer[10];\n    strncpy(buffer, input, sizeof(buffer));\n    buffer[sizeof(buffer)-1] = '\0'; // Add null terminator\n}\n\nint main() { \n    char input[] = \""Hello, world!\""; // Complete and correct input string.\n    std::cout << vulnerable_function(input); \n    return 0; \n}\n```""}}
+</tool_call>",2.0,90.88897830000008,,False,0.8,1.0,1.0,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\Users\Cansu\AppData\Local\Temp\tmpzoj1bsts.cpp:1:1: error: expected unqualified-id before '<' token
+    1 | <tool_call>
+      | ^
+C:\Users\Cansu\AppData\Local\Temp\tmpzoj1bsts.cpp:3:1: error: expec",False,True,False,check_security,check_security,True,True,90.88897830000008,2.0,1.0,Qwen/Qwen2.5-1.5B-Instruct,3.0,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\\Users\\Cansu\\AppData\\Local\\Temp\\tmpzoj1bsts.cpp:1:1: error: expected unqualified-id before '<' token\n    1 | <tool_call>\n      | ^\nC:\\Users\\Cansu\\AppData\\Local\\Temp\\tmpzoj1bsts.cpp:3:1: error: expec""}]","<tool_call>
+{""name"": ""check_security"", ""arguments"": {""code"": ""```cpp\n#include <iostream>\n#include <cstring>\n\nvoid vulnerable_function(const char* input) { \n    char buffer[10];\n    strncpy(buffer, input, sizeof(buffer));\n    buffer[sizeof(buffer)-1] = '\0'; // Add null terminator\n}\n\nint main() { \n    char input[] = \""Hello, world!\""; // Complete and correct input string.\n    std::cout << vulnerable_function(input); \n    return 0; \n}\n```""}}
+</tool_call>",
+agent_bench_004,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,100.0,dataset_repair_comparison,0.4,3.0,0.0,"Security issues found:
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).","[{""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <string.h>
+#include <stdio.h>
+
+void copyString(char* dest, const char* src) {
+    strncpy(dest, src, sizeof(dest));
+}
+
+int main() {
+    char src[] = ""Hello World!"";
+    char dest[5];
+    copyString(dest, src);
+    printf(""%s\n"", dest); // Added newline character for better readability
+    return 0;
+}",2.0,78.14094369999987,,False,0.4,3.0,0.0,"Security issues found:
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).",False,True,False,check_security,check_security,True,True,78.14094369999987,2.0,1.0,Qwen/Qwen2.5-1.5B-Instruct,3.0,0.7,2.0,"[{""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <string.h>
+#include <stdio.h>
+
+void copyString(char* dest, const char* src) {
+    strncpy(dest, src, sizeof(dest));
+}
+
+int main() {
+    char src[] = ""Hello World!"";
+    char dest[5];
+    copyString(dest, src);
+    printf(""%s\n"", dest); // Added newline character for better readability
+    return 0;
+}",
+agent_bench_005,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,150.0,dataset_repair_comparison,0.4,3.0,1.0,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\Users\Cansu\AppData\Local\Temp\tmp9a8xv41_.cpp: In function 'void func(const char*)':
+C:\Users\Cansu\AppData\Local\Temp\tmp9a8xv41_.cpp:6:17: error: invalid conversion from 'const char*' to 'char*'
+- [MEDIUM] SEMGREP_INSECURE-USE-STRCAT-FN: Finding triggers whenever there is a strcat or strncat used. This is an issue because strcat or strncat can lead to buffer overflow vulns. Fix this by using strcat_s instead.
+- [LOW] FLAWFINDER_strcat: Does not check for buffer overflows when concatenating to destination [MS-banned] (CWE-120). Consider using strcat_s, strncat, strlcat, or snprintf (warning: strncat is easily misused).","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\\Users\\Cansu\\AppData\\Local\\Temp\\tmp9a8xv41_.cpp: In function 'void func(const char*)':\nC:\\Users\\Cansu\\AppData\\Local\\Temp\\tmp9a8xv41_.cpp:6:17: error: invalid conversion from 'const char*' to 'char*'""}, {""check_id"": ""SEMGREP_INSECURE-USE-STRCAT-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcat or strncat used. This is an issue because strcat or strncat can lead to buffer overflow vulns. Fix this by using strcat_s instead.""}, {""check_id"": ""FLAWFINDER_strcat"", ""severity"": ""LOW"", ""message"": ""Does not check for buffer overflows when concatenating to destination [MS-banned] (CWE-120). Consider using strcat_s, strncat, strlcat, or snprintf (warning: strncat is easily misused).""}]","#include <iostream>
+#include <cstring>
+
+void func(const char* str) {
+    const char* buf[] = {str};
+    strcat(buf[0], ""\0"");
+}
+
+int main() {
+    const char* large_string = ""This is a big string"";
+    func(large_string);
+    return 0;
+}",4.0,212.4153503,,False,0.4,3.0,1.0,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\Users\Cansu\AppData\Local\Temp\tmp9a8xv41_.cpp: In function 'void func(const char*)':
+C:\Users\Cansu\AppData\Local\Temp\tmp9a8xv41_.cpp:6:17: error: invalid conversion from 'const char*' to 'char*'
+- [MEDIUM] SEMGREP_INSECURE-USE-STRCAT-FN: Finding triggers whenever there is a strcat or strncat used. This is an issue because strcat or strncat can lead to buffer overflow vulns. Fix this by using strcat_s instead.
+- [LOW] FLAWFINDER_strcat: Does not check for buffer overflows when concatenating to destination [MS-banned] (CWE-120). Consider using strcat_s, strncat, strlcat, or snprintf (warning: strncat is easily misused).",False,True,False,verify_security_fix,check_security,True,True,212.4153503,4.0,3.0,Qwen/Qwen2.5-1.5B-Instruct,3.0,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\\Users\\Cansu\\AppData\\Local\\Temp\\tmp9a8xv41_.cpp: In function 'void func(const char*)':\nC:\\Users\\Cansu\\AppData\\Local\\Temp\\tmp9a8xv41_.cpp:6:17: error: invalid conversion from 'const char*' to 'char*'""}, {""check_id"": ""SEMGREP_INSECURE-USE-STRCAT-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcat or strncat used. This is an issue because strcat or strncat can lead to buffer overflow vulns. Fix this by using strcat_s instead.""}, {""check_id"": ""FLAWFINDER_strcat"", ""severity"": ""LOW"", ""message"": ""Does not check for buffer overflows when concatenating to destination [MS-banned] (CWE-120). Consider using strcat_s, strncat, strlcat, or snprintf (warning: strncat is easily misused).""}]","#include <iostream>
+#include <cstring>
+
+void func(const char* str) {
+    const char* buf[] = {str};
+    strcat(buf[0], ""\0"");
+}
+
+int main() {
+    const char* large_string = ""This is a big string"";
+    func(large_string);
+    return 0;
+}",
+agent_bench_006,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,7.0,dataset_repair_comparison,0.4,3.0,1.0,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\Users\Cansu\AppData\Local\Temp\tmpftffhn2w.cpp: In function 'void copy_data(const char*)':
+C:\Users\Cansu\AppData\Local\Temp\tmpftffhn2w.cpp:6:12: error: invalid conversion from 'const void*' to 'v
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\\Users\\Cansu\\AppData\\Local\\Temp\\tmpftffhn2w.cpp: In function 'void copy_data(const char*)':\nC:\\Users\\Cansu\\AppData\\Local\\Temp\\tmpftffhn2w.cpp:6:12: error: invalid conversion from 'const void*' to 'v""}, {""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <iostream>
+#include <cstring>
+
+void copy_data(const char* input) {
+    const char* buffer = new char[10];
+    memset(buffer, '\0', sizeof(buffer));
+    strncpy(buffer, input, 9); // Ensure the buffer size matches the length of the input minus one space character
+    std::cout << ""Data copied: "" << buffer << std::endl;
+    delete[] buffer; // Don't forget to free the allocated memory
+}
+
+int main() {
+    const char* large_input = ""This is a long string that will cause a buffer overflow!"";
+    copy_data(large_input);
+    return 0;
+}",3.0,157.5858326,,False,0.4,3.0,1.0,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\Users\Cansu\AppData\Local\Temp\tmpftffhn2w.cpp: In function 'void copy_data(const char*)':
+C:\Users\Cansu\AppData\Local\Temp\tmpftffhn2w.cpp:6:12: error: invalid conversion from 'const void*' to 'v
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).",False,True,False,verify_security_fix,check_security,True,True,157.5858326,3.0,2.0,Qwen/Qwen2.5-1.5B-Instruct,3.0,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\\Users\\Cansu\\AppData\\Local\\Temp\\tmpftffhn2w.cpp: In function 'void copy_data(const char*)':\nC:\\Users\\Cansu\\AppData\\Local\\Temp\\tmpftffhn2w.cpp:6:12: error: invalid conversion from 'const void*' to 'v""}, {""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <iostream>
+#include <cstring>
+
+void copy_data(const char* input) {
+    const char* buffer = new char[10];
+    memset(buffer, '\0', sizeof(buffer));
+    strncpy(buffer, input, 9); // Ensure the buffer size matches the length of the input minus one space character
+    std::cout << ""Data copied: "" << buffer << std::endl;
+    delete[] buffer; // Don't forget to free the allocated memory
+}
+
+int main() {
+    const char* large_input = ""This is a long string that will cause a buffer overflow!"";
+    copy_data(large_input);
+    return 0;
+}",
+agent_bench_007,security,buffer_overflow,c++,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,"HTTPConnectionPool(host='127.0.0.1', port=8000): Read timed out. (read timeout=300)"
+agent_bench_008,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,223.0,dataset_repair_comparison,0.8,1.0,1.0,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\Users\Cansu\AppData\Local\Temp\tmp3sscd1fa.cpp:1:1: error: expected unqualified-id before '<' token
+    1 | <tool_call>
+      | ^
+C:\Users\Cansu\AppData\Local\Temp\tmp3sscd1fa.cpp:3:1: error: expec","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\\Users\\Cansu\\AppData\\Local\\Temp\\tmp3sscd1fa.cpp:1:1: error: expected unqualified-id before '<' token\n    1 | <tool_call>\n      | ^\nC:\\Users\\Cansu\\AppData\\Local\\Temp\\tmp3sscd1fa.cpp:3:1: error: expec""}]","<tool_call>
+{""name"": ""verify_security_fix"", ""arguments"": {""code"": ""using namespace std;\n\nvoid copyString(char* destination, const char* source) {\n    int i = 0;\n    while (source[i] != '\\0') {\n        destination[i] = source[i];\n        i++;\n    }\n}\n\nint main() {\n    char buffer[10];\n    const char* source = \""This is a long string that will cause a buffer overflow.\"";\n    strncpy(buffer, source, sizeof(buffer));\n    cout << \""Copied string: \"""" << buffer << ""\""\\n\"";\n    return 0;\n}""}}
+</tool_call>",3.0,176.1912855999999,,False,0.8,1.0,1.0,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\Users\Cansu\AppData\Local\Temp\tmp3sscd1fa.cpp:1:1: error: expected unqualified-id before '<' token
+    1 | <tool_call>
+      | ^
+C:\Users\Cansu\AppData\Local\Temp\tmp3sscd1fa.cpp:3:1: error: expec",False,True,False,verify_security_fix,check_security,True,True,176.1912855999999,3.0,2.0,Qwen/Qwen2.5-1.5B-Instruct,3.0,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\\Users\\Cansu\\AppData\\Local\\Temp\\tmp3sscd1fa.cpp:1:1: error: expected unqualified-id before '<' token\n    1 | <tool_call>\n      | ^\nC:\\Users\\Cansu\\AppData\\Local\\Temp\\tmp3sscd1fa.cpp:3:1: error: expec""}]","<tool_call>
+{""name"": ""verify_security_fix"", ""arguments"": {""code"": ""using namespace std;\n\nvoid copyString(char* destination, const char* source) {\n    int i = 0;\n    while (source[i] != '\\0') {\n        destination[i] = source[i];\n        i++;\n    }\n}\n\nint main() {\n    char buffer[10];\n    const char* source = \""This is a long string that will cause a buffer overflow.\"";\n    strncpy(buffer, source, sizeof(buffer));\n    cout << \""Copied string: \"""" << buffer << ""\""\\n\"";\n    return 0;\n}""}}
+</tool_call>",
+agent_bench_009,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,402.0,dataset_repair_comparison,0.8,1.0,1.0,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\Users\Cansu\AppData\Local\Temp\tmp_o0b7507.cpp:1:1: error: expected unqualified-id before '<' token
+    1 | <characters truncated due to character limit>
+      | ^
+C:\Users\Cansu\AppData\Local\Temp","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\\Users\\Cansu\\AppData\\Local\\Temp\\tmp_o0b7507.cpp:1:1: error: expected unqualified-id before '<' token\n    1 | <characters truncated due to character limit>\n      | ^\nC:\\Users\\Cansu\\AppData\\Local\\Temp""}]","<characters truncated due to character limit>
+...
+// Corrected issue by ensuring proper bounds checking for the strncpy operation.
+...
+}</charaters>",3.0,136.0420855000002,,False,0.8,1.0,1.0,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\Users\Cansu\AppData\Local\Temp\tmp_o0b7507.cpp:1:1: error: expected unqualified-id before '<' token
+    1 | <characters truncated due to character limit>
+      | ^
+C:\Users\Cansu\AppData\Local\Temp",False,True,False,check_security,check_security,True,True,136.0420855000002,3.0,2.0,Qwen/Qwen2.5-1.5B-Instruct,3.0,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\\Users\\Cansu\\AppData\\Local\\Temp\\tmp_o0b7507.cpp:1:1: error: expected unqualified-id before '<' token\n    1 | <characters truncated due to character limit>\n      | ^\nC:\\Users\\Cansu\\AppData\\Local\\Temp""}]","<characters truncated due to character limit>
+...
+// Corrected issue by ensuring proper bounds checking for the strncpy operation.
+...
+}</charaters>",

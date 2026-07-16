@@ -15,11 +15,22 @@ transformers>=4.40
 pydantic>=2.5,<3.0
 accelerate>=0.27
 
-# Quantization backend for --quantization {4bit,8bit}. GPU/CUDA + Linux only
-# (the platform marker skips it on macOS/Windows dev boxes, where it has no
-# wheels and isn't needed — the server just runs without --quantization). On
-# Colab/Kaggle it's already present or installs cleanly.
-bitsandbytes>=0.43; platform_system == "Linux"
+# NOTE: the GPTQ runtime stack (gptqmodel, optimum, numpy<2.1) is deliberately
+# NOT listed here. It must be installed in a specific ORDER that a single
+# requirements resolution can't reproduce, so main.sh installs it in separate
+# steps after this file:
+#
+#   pip install gptqmodel optimum          # pulls the latest gptqmodel, which
+#                                          # matches the current transformers
+#   pip install "numpy<2.1" --force-reinstall  # THEN force numpy down
+#
+# Co-resolving numpy<2.1 together with gptqmodel (i.e. adding them here) makes
+# pip backtrack to an OLDER gptqmodel to satisfy the numpy pin, and that older
+# build imports `no_init_weights` from transformers.modeling_utils, which newer
+# transformers removed -> ImportError at model load. The two-step order in
+# main.sh is what the working Kaggle example does; keep it there. (Kaggle also
+# already ships torch/transformers/accelerate, so this file is mostly for local
+# dev and the test suite.)
 
 # Test suite (pytest, see tests/).
 pytest>=8.0
@@ -30,3 +41,11 @@ pandas>=2.0
 matplotlib>=3.8
 tqdm>=4.65
 datasets>=2.19
+bandit>=1.7
+semgrep>=1.60
+flawfinder>=2.0
+dlint>=0.14
+flake8>=7.0
+
+# NOTE: cppcheck is a system package, not a Python one - it can't go here.
+# security.sh installs it separately via `apt-get install -y cppcheck`.

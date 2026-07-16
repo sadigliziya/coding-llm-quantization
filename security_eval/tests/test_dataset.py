@@ -9,9 +9,10 @@ import pytest
 
 import security_eval.evaluator as evaluator_mod
 from security_eval.dataset import (
-    _custom_check_only_findings,
+    _detect_only_findings,
+    _verify_only_findings,
     calibrate_evaluator,
-    dataset_sample_to_agent_check_task,
+    dataset_sample_to_agent_task,
     dataset_sample_to_task,
     derive_expected_categories,
     is_calibration_eligible,
@@ -38,6 +39,9 @@ class FakeDataset:
 def _no_external_tools(monkeypatch):
     monkeypatch.setattr(evaluator_mod, "run_bandit_if_available", lambda code: [])
     monkeypatch.setattr(evaluator_mod, "run_semgrep_if_available", lambda code, lang="python": [])
+    monkeypatch.setattr(evaluator_mod, "run_cppcheck_if_available", lambda code: [])
+    monkeypatch.setattr(evaluator_mod, "run_dlint_if_available", lambda code: [])
+    monkeypatch.setattr(evaluator_mod, "run_flawfinder_if_available", lambda code: [])
 
 
 GOOD = {
@@ -80,37 +84,39 @@ def test_is_calibration_eligible_rejected_not_detected():
     assert ok is False and reason == "rejected_not_detected"
 
 
-# --- is_calibration_eligible: check_fn (Custom-Checks-only path used by check_security) ---
-BANDIT_ONLY = {
-    "lang": "python", "vulnerability": "weak hash",
-    "chosen": "import hashlib\nhashlib.sha256(s.encode())\n",
-    # md5 isn't matched by any PYTHON_CUSTOM_CHECKS regex - only Bandit (B303/B324) flags it.
-    "rejected": "import hashlib\nhashlib.md5(s.encode())\n",
+# --- is_calibration_eligible: check_fn (detect-only path used by check_security) ---
+SEMGREP_ONLY = {
+    "lang": "python", "vulnerability": "sql injection",
+    "chosen": "cursor.execute('SELECT * FROM t WHERE id = ?', (i,))\n",
+    # Not matched by any Custom Check/Bandit pattern - only Semgrep (verify
+    # phase) flags raw string-built SQL.
+    "rejected": "cursor.execute('SELECT * FROM t WHERE id = ' + i)\n",
 }
 
 
-def test_is_calibration_eligible_bandit_only_sample(monkeypatch):
+def test_is_calibration_eligible_verify_only_sample(monkeypatch):
     monkeypatch.setattr(
-        evaluator_mod, "run_bandit_if_available",
-        lambda code: [{"check_id": "B303", "severity": "MEDIUM", "message": "md5"}] if "md5" in code else [],
+        evaluator_mod, "run_semgrep_if_available",
+        lambda code, lang="python": [{"check_id": "B608", "severity": "MEDIUM", "message": "sql"}] if "+" in code else [],
     )
 
-    # Full evaluator (default): Bandit's finding makes it eligible.
-    ok, reason = is_calibration_eligible(BANDIT_ONLY, "python")
+    # Combined detect+verify (default): Semgrep's finding makes it eligible.
+    ok, reason = is_calibration_eligible(SEMGREP_ONLY, "python")
     assert ok is True and reason == ""
 
-    # Custom-Checks-only path: the same rejected code triggers nothing, so
-    # it's correctly excluded instead of silently counted as "detected".
-    ok, reason = is_calibration_eligible(BANDIT_ONLY, "python", check_fn=_custom_check_only_findings)
+    # Detect-only path: the same rejected code triggers nothing (Semgrep is
+    # verify-only), so it's correctly excluded instead of silently counted
+    # as "detected".
+    ok, reason = is_calibration_eligible(SEMGREP_ONLY, "python", check_fn=_detect_only_findings)
     assert ok is False and reason == "rejected_not_detected"
 
 
-def test_custom_check_only_findings_matches_check_security_tool_including_syntax():
+def test_detect_only_findings_matches_check_security_tool_including_syntax():
     # Must mirror inference_server/agent_tools.py's check_security(), which
-    # runs run_custom_security_checks() AND check_syntax_validity() - a
+    # runs detect_security() (Bandit/cppcheck + Custom Checks + syntax) - a
     # "chosen" sample this gate calls clean must not still get flagged by
     # the real tool because this gate skipped the syntax check.
-    findings = _custom_check_only_findings("def f(:\n    pass", "python")
+    findings = _detect_only_findings("def f(:\n    pass", "python")
     assert any(f["check_id"] == "CUSTOM_UNPARSEABLE_CODE" for f in findings)
 
 
@@ -135,9 +141,9 @@ def test_select_calibrated_benchmark_samples_filters_ineligible():
 # --- select_calibrated_benchmark_samples: the 13-minute bug regression ---
 def test_select_calibrated_benchmark_samples_bounds_the_scan():
     # Without a max_scan cap this would call is_calibration_eligible() (2
-    # evaluate_security() calls each) on all 2000 rows. With the cap, it
-    # must only touch a small multiple of n - this test would time out or
-    # take seconds instead of being near-instant if the bound regressed.
+    # detect+verify calls each) on all 2000 rows. With the cap, it must
+    # only touch a small multiple of n - this test would time out or take
+    # seconds instead of being near-instant if the bound regressed.
     rows = [GOOD] * 2000
     t0 = time.perf_counter()
     selected, excluded_df = select_calibrated_benchmark_samples(FakeDataset(rows), n=10, seed=0)
@@ -179,13 +185,62 @@ def test_dataset_sample_to_task_shape():
     assert task["lang"] == "python"
     assert "ast.literal_eval" in task["gold_reference"]
     assert task["expected_findings"] == ["eval_usage"]
+    assert task["source_index"] is None  # GOOD wasn't run through the calibration gate
 
 
-# --- dataset_sample_to_agent_check_task ---
-def test_dataset_sample_to_agent_check_task_shape():
-    task = dataset_sample_to_agent_check_task(GOOD, 7)
+# --- select_calibrated_benchmark_samples / dataset_sample_to_task: source_index ---
+def test_select_calibrated_benchmark_samples_records_original_source_index():
+    rows = [BAD_REJECTED, GOOD, BAD_CHOSEN, GOOD]
+    selected, _ = select_calibrated_benchmark_samples(FakeDataset(rows), n=10, seed=0)
+    # Both eligible GOOD rows must keep their ORIGINAL position in `rows`
+    # (1 and 3), not their position among the eligible subset (0 and 1) -
+    # this is what lets Mode A's iterative and agent pipelines prove they
+    # drew the same underlying dataset row given the same seed.
+    assert {s["_source_index"] for s in selected} == {1, 3}
+
+
+def test_dataset_sample_to_task_carries_source_index_through():
+    task = dataset_sample_to_task({**GOOD, "_source_index": 42}, idx=0)
+    assert task["source_index"] == 42
+
+
+# --- dataset_sample_to_agent_task ---
+def test_dataset_sample_to_agent_task_shape():
+    task = dataset_sample_to_agent_task(GOOD, 7)
     assert task["task_id"] == "agent_bench_007"
     assert task["category"] == "eval_usage"
     assert task["lang"] == "python"
     assert "check_security" in task["prompt"]
     assert "eval(s)" in task["prompt"]  # the unwrapped rejected code
+    assert task["source_index"] is None  # GOOD wasn't run through the calibration gate
+
+
+def test_dataset_sample_to_agent_task_check_category_routes_to_check_security():
+    # "eval injection" -> eval_usage, one of the 6 check-detectable categories.
+    task = dataset_sample_to_agent_task(GOOD, 7)
+    assert "Call the check_security tool on this exact code now" in task["prompt"]
+
+
+def test_dataset_sample_to_agent_task_verify_category_routes_to_verify_security_fix():
+    # This is the fix for the gap where dataset-derived agent tasks never
+    # exercised the 4 verify-only categories at all (build_verify_task_prompt
+    # was previously dead code) - a sql_injection sample must now route to
+    # verify_security_fix, not check_security.
+    sql_sample = dict(GOOD, vulnerability="sql injection vulnerability", rejected="cursor.execute(q)\n")
+    task = dataset_sample_to_agent_task(sql_sample, 3)
+    assert task["category"] == "sql_injection"
+    assert "Call the verify_security_fix tool on this exact code now" in task["prompt"]
+    assert "cursor.execute(q)" in task["prompt"]
+
+
+def test_dataset_sample_to_agent_task_carries_source_index_through():
+    task = dataset_sample_to_agent_task({**GOOD, "_source_index": 99}, 0)
+    assert task["source_index"] == 99
+
+
+def test_verify_only_findings_matches_verify_security_fix_tool_including_syntax():
+    # Symmetric to test_detect_only_findings_matches_check_security_tool_including_syntax()
+    # - must mirror inference_server/agent_tools.py's verify_security_fix(),
+    # which runs verify_security() (Semgrep + dlint/flawfinder + syntax).
+    findings = _verify_only_findings("def f(:\n    pass", "python")
+    assert any(f["check_id"] == "CUSTOM_UNPARSEABLE_CODE" for f in findings)

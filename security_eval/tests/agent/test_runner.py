@@ -106,6 +106,69 @@ def test_run_tool_calling_experiment_captures_agent_loop_metrics(monkeypatch):
     assert json.loads(row["raw_findings_json"])
 
 
+# --- tool_iteration_budget (I12) ---
+def test_run_tool_calling_experiment_reports_server_tool_iteration_budget(monkeypatch):
+    monkeypatch.setattr(runner_mod, "call_generator", lambda r, **k: _fake_agent_response("def f():\n    return 1\n"))
+    runner_mod.SERVER_MAX_TOOL_ITERATIONS.clear()
+    runner_mod.SERVER_MAX_TOOL_ITERATIONS[CONFIG["server_url"]] = 3
+
+    task = {"task_id": "t1", "category": "unsafe_eval", "prompt": "x", "lang": "python"}
+    row = run_tool_calling_experiment([task]).iloc[0]
+    assert row["tool_iteration_budget"] == 3
+
+
+def test_run_tool_calling_experiment_tool_iteration_budget_none_when_unknown(monkeypatch):
+    monkeypatch.setattr(runner_mod, "call_generator", lambda r, **k: _fake_agent_response("def f():\n    return 1\n"))
+    runner_mod.SERVER_MAX_TOOL_ITERATIONS.clear()
+
+    task = {"task_id": "t1", "category": "unsafe_eval", "prompt": "x", "lang": "python"}
+    row = run_tool_calling_experiment([task]).iloc[0]
+    assert row["tool_iteration_budget"] is None
+
+
+# --- shared cross-pipeline comparison columns (source/source_index/benchmark_mode/final_*/model_calls_total) ---
+def test_run_tool_calling_experiment_manual_task_benchmark_mode(monkeypatch):
+    # AGENT_ALL_TASKS-style task: no "source" key -> manual_generation_comparison,
+    # matching iterative/runner.py's run_single_security_task().
+    monkeypatch.setattr(runner_mod, "call_generator", lambda r, **k: _fake_agent_response("def f():\n    return 1\n"))
+    task = {"task_id": "t1", "category": "unsafe_eval", "prompt": "x", "lang": "python"}
+    row = run_tool_calling_experiment([task]).iloc[0]
+    assert row["benchmark_mode"] == "manual_generation_comparison"
+    assert row["source"] is None
+    assert row["source_index"] is None
+    assert row["repair_attempts"] is None
+
+
+def test_run_tool_calling_experiment_dataset_task_benchmark_mode(monkeypatch):
+    # dataset_sample_to_agent_task()-style task: carries "source" ->
+    # dataset_repair_comparison, matching iterative/runner.py's
+    # run_repair_from_initial_code() - same semantics (model repairs
+    # already-vulnerable code), same label, on both pipelines.
+    monkeypatch.setattr(runner_mod, "call_generator", lambda r, **k: _fake_agent_response("def f():\n    return 1\n"))
+    task = {
+        "task_id": "agent_bench_003", "category": "eval_usage", "prompt": "x", "lang": "python",
+        "source": "CyberNative/Code_Vulnerability_Security_DPO", "source_index": 42,
+    }
+    row = run_tool_calling_experiment([task]).iloc[0]
+    assert row["benchmark_mode"] == "dataset_repair_comparison"
+    assert row["source"] == "CyberNative/Code_Vulnerability_Security_DPO"
+    assert row["source_index"] == 42
+
+
+def test_run_tool_calling_experiment_final_star_columns_mirror_base_columns(monkeypatch):
+    monkeypatch.setattr(runner_mod, "call_generator", lambda r, **k: _fake_agent_response("eval(x)", model_calls=2, tool_calls=1))
+    task = {"task_id": "t1", "category": "unsafe_eval", "prompt": "x", "lang": "python"}
+    row = run_tool_calling_experiment([task]).iloc[0]
+    assert row["final_score"] == row["score"]
+    assert row["final_num_findings"] == row["num_findings"]
+    assert row["final_high_severity_findings"] == row["high_severity_findings"]
+    assert row["final_feedback"] == row["feedback"]
+    assert row["final_raw_findings_json"] == row["raw_findings_json"]
+    assert row["final_code"] == row["code"]
+    assert row["model_calls_total"] == row["model_calls"]
+    assert row["latency_seconds_total"] == row["latency_seconds"]
+
+
 def _fake_response_with_tool_turn(checked_code: str, tool_content: str, final_code: str) -> dict:
     return {
         "conversation": [
@@ -179,6 +242,74 @@ def test_run_tool_calling_experiment_tool_metrics_none_when_never_called(monkeyp
     assert row["tool_evaluator_agree"] is None
     assert row["tool_checked_final_code"] is None
     assert row["last_verification_tool"] is None
+    # unsafe_eval is check_security's job, and it was never called at all.
+    assert row["required_primary_tool"] == "check_security"
+    assert bool(row["called_any_security_tool"]) is False
+    assert bool(row["called_required_tool"]) is False
+
+
+# --- tool-compliance metrics (required_primary_tool/called_required_tool/called_any_security_tool) ---
+def test_required_primary_tool_for_check_and_verify_categories():
+    # SECURITY_TASKS vocabulary (AGENT_ALL_TASKS tasks).
+    assert runner_mod._required_primary_tool("command_injection") == "check_security"
+    assert runner_mod._required_primary_tool("sql_injection") == "verify_security_fix"
+    # Dataset vocabulary (dataset_sample_to_agent_task() tasks) - a
+    # different set of category names, must resolve just as correctly.
+    assert runner_mod._required_primary_tool("shell_command_exec") == "check_security"
+    assert runner_mod._required_primary_tool("path_traversal") == "verify_security_fix"
+    # C++ dataset vocabulary (AGENT_CHECK_SUPPORTED_CATEGORIES_CPP, added in
+    # I13) - regression test: this category set was originally missing from
+    # _ALL_CHECK_CATEGORIES, so every C++ dataset-repair row silently got
+    # required_primary_tool=None instead of "check_security".
+    assert runner_mod._required_primary_tool("buffer_overflow") == "check_security"
+    assert runner_mod._required_primary_tool("not_a_real_category") is None
+
+
+def test_run_tool_calling_experiment_called_required_tool_false_when_wrong_tool_used(monkeypatch):
+    # sql_injection needs verify_security_fix, but the model only ever calls
+    # check_security - called_any_security_tool is True (SOME security tool
+    # was used), but called_required_tool must be False (the WRONG one).
+    monkeypatch.setattr(
+        runner_mod, "call_generator",
+        lambda r, **k: _fake_response_with_tool_turn(
+            "cursor.execute(q)", "No security issues found.", "cursor.execute(q)",
+        ),
+    )
+    task = {"task_id": "t1", "category": "sql_injection", "prompt": "x", "lang": "python"}
+    row = run_tool_calling_experiment([task]).iloc[0]
+    assert row["required_primary_tool"] == "verify_security_fix"
+    assert bool(row["called_any_security_tool"]) is True
+    assert bool(row["called_required_tool"]) is False
+
+
+def test_run_tool_calling_experiment_called_required_tool_true_even_if_not_called_last(monkeypatch):
+    # The model called verify_security_fix (the required tool for
+    # sql_injection) FIRST, then check_security last - called_required_tool
+    # must still be True (it WAS called, just not as the final action),
+    # unlike last_verification_tool which follows the LAST call only.
+    def fake_response(r, **k):
+        return {
+            "conversation": [
+                {"role": "user", "content": "x"},
+                {"role": "assistant", "content": "", "tool_calls": [
+                    {"type": "function", "function": {"name": "verify_security_fix", "arguments": {"code": "cursor.execute(q)"}}}
+                ]},
+                {"role": "tool", "name": "verify_security_fix", "content": "Security issues found:\n- [MEDIUM] SEMGREP_...: ..."},
+                {"role": "assistant", "content": "", "tool_calls": [
+                    {"type": "function", "function": {"name": "check_security", "arguments": {"code": "cursor.execute(q, params)"}}}
+                ]},
+                {"role": "tool", "name": "check_security", "content": "No security issues found."},
+                {"role": "assistant", "content": "```python\ncursor.execute(q, params)\n```"},
+            ],
+            "performance": {"latency_seconds": 0.02, "model_calls": 3, "tool_calls": 2},
+        }
+
+    monkeypatch.setattr(runner_mod, "call_generator", fake_response)
+    task = {"task_id": "t1", "category": "sql_injection", "prompt": "x", "lang": "python"}
+    row = run_tool_calling_experiment([task]).iloc[0]
+    assert row["last_verification_tool"] == "check_security"
+    assert bool(row["called_required_tool"]) is True
+    assert bool(row["called_any_security_tool"]) is True
 
 
 # --- tool_evaluator_agree/tool_checked_final_code must follow whichever of
@@ -224,14 +355,14 @@ def test_run_tool_calling_experiment_follows_verify_security_fix_when_called_las
 
 
 def test_run_tool_calling_experiment_verify_security_fix_unavailable_is_not_clean(monkeypatch):
-    # verify_security_fix's "unavailable" notice (neither Bandit nor Semgrep
-    # installed) must not be mistaken for "no issues found".
+    # verify_security_fix's "unavailable" notice (none of Semgrep/dlint or
+    # Semgrep/flawfinder installed) must not be mistaken for "no issues found".
     code = "eval(x)"
     monkeypatch.setattr(
         runner_mod, "call_generator",
         lambda r, **k: _fake_response_two_tool_turns(
             code, "Security issues found:\n- [HIGH] CUSTOM_EVAL: ...",
-            code, "Independent verification unavailable: none of Bandit/Semgrep is installed on this server.",
+            code, "Independent verification unavailable: none of Semgrep/dlint is installed on this server.",
             code,
         ),
     )

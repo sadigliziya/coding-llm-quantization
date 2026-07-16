@@ -29,6 +29,20 @@ CHECK_CATEGORY_MAP = {
     "CUSTOM_C_STRCAT":      "c_strcat",
     "CUSTOM_C_SPRINTF":     "c_sprintf",
     "CUSTOM_C_SCANF_S":     "c_scanf",
+    # flawfinder (verify phase, C/C++) - check_id is FLAWFINDER_<function name>.
+    "FLAWFINDER_gets":      "c_gets",
+    "FLAWFINDER_strcpy":    "c_strcpy",
+    "FLAWFINDER_strcat":    "c_strcat",
+    "FLAWFINDER_sprintf":   "c_sprintf",
+    "FLAWFINDER_system":    "shell_command_exec",
+    "FLAWFINDER_scanf":     "c_scanf",
+    # dlint (verify phase, Python) - check_id is DLINT_DUO<nnn>.
+    "DLINT_DUO102":         "weak_random",
+    "DLINT_DUO103":         "pickle_usage",
+    "DLINT_DUO104":         "eval_usage",
+    "DLINT_DUO105":         "exec_usage",
+    "DLINT_DUO106":         "shell_command_exec",
+    "DLINT_DUO116":         "shell_true",
 }
 
 # Bandit/Semgrep check_ids vary more (Semgrep ids are derived from the rule's
@@ -83,7 +97,8 @@ def deduplicate_findings(findings: list) -> list:
 
 
 def finding_categories(result: dict) -> set:
-    """Canonical vulnerability categories present in an evaluate_security result."""
+    """Canonical vulnerability categories present in a detect_security()/
+    verify_security() result."""
     return {_canonical_category(f["check_id"]) for f in result["details"]["findings"]}
 
 

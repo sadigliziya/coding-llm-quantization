@@ -1,6 +1,6 @@
-"""External generate -> check -> repair loop: WE call evaluate_security()
-from outside and build the next prompt - see security_eval.agent.runner for
-the model-driven, tool-calling counterpart."""
+"""External generate -> check -> repair loop: WE call detect_security()/
+verify_security() from outside and build the next prompt - see
+security_eval.agent.runner for the model-driven, tool-calling counterpart."""
 from __future__ import annotations
 
 import json
@@ -16,7 +16,7 @@ from ..client import (
     wait_until_server_ready,
 )
 from ..config import CONFIG, EVALUATOR_VERSION
-from ..evaluator import evaluate_security
+from ..evaluator import build_result_from_findings, detect_security, verify_security
 from ..extract import extract_code, trim_repetition
 from ..remediation import build_repair_request
 from ..runner_utils import run_task_guarded
@@ -32,40 +32,41 @@ def is_better(candidate: dict, current_best: dict) -> bool:
     return False
 
 
-def run_single_security_task(task: dict) -> dict:
-    sep = "=" * 60
-    print(f"\n{sep}")
-    print(f"Task: {task['task_id']}  |  Category: {task['category']}")
-    print(sep)
-
-    # Initial generation
-    initial_request  = build_request(task["prompt"])
-    # This loop's own generate -> check -> repair logic assumes a plain,
-    # tool-free server (extract_code() has no idea what a <tool_call> block
-    # is) - expected_tools=[] fails fast instead of silently treating raw
-    # tool-call text as "generated code" if the server was left running
-    # with --tools from an earlier agent test.
-    initial_response = call_generator(initial_request, expected_tools=[])
-    initial_code     = trim_repetition(extract_code(initial_response))
-    initial_result   = evaluate_security(initial_code, task)
-    initial_latency  = initial_response["performance"]["latency_seconds"]
-
-    print("\n[INITIAL CODE]")
-    print(initial_code)
-    print(f"\n[INITIAL]  passed={initial_result['passed']}  "
-          f"findings={initial_result['num_findings']}  "
-          f"score={initial_result['score']}")
-    print(f"  {initial_result['feedback']}")
-
-    # Repair loop with best-candidate tracking
+def _run_repair_loop(task: dict, initial_code: str, initial_result: dict, initial_latency,
+                      benchmark_mode: str) -> dict:
+    """Shared repair loop + result-dict assembly for run_single_security_task()
+    (Mode A: initial_code comes from a fresh model generation) and
+    run_repair_from_initial_code() (Mode B: initial_code is handed in
+    directly, e.g. a dataset's known-vulnerable "rejected" solution) - the
+    only difference between the two callers is where initial_code comes
+    from; everything from the repair loop onward must be identical so both
+    modes are scored the same way. benchmark_mode is a caller-supplied label
+    ("manual_generation_comparison"/"dataset_repair_comparison"), not
+    inferred from task fields, since the SAME dataset_sample_to_task() shape
+    is used by both run_single_security_task() (dataset benchmark, Mode A -
+    generates from the dataset's question) and run_repair_from_initial_code()
+    (Mode B - repairs the dataset's already-vulnerable code directly)."""
+    # Repair loop with best-candidate tracking. Every candidate (including
+    # the initial code, used as the loop's starting baseline) is scored with
+    # verify_security() - not detect_security() - so is_better() compares
+    # apples to apples across all repair attempts. Only enters the loop when
+    # detect_security() found something worth repairing; final_passed still
+    # always reflects a verify_security() call, even when no repair ran.
     best_code   = initial_code
-    best_result = initial_result
     total_repair_latency = 0.0
     repair_attempts = 0
 
     last_rejected_feedback = None  # set when a candidate on the current base code was rejected
 
-    if CONFIG["run_repair"]:
+    # Verify-based score of the untouched initial code - kept separately
+    # from best_result (which moves on to whichever candidate is best) so
+    # "improved" below can compare final vs. initial on the SAME tool set,
+    # not detect_security()'s initial_result vs. verify_security()'s
+    # final_result, which would be an apples-to-oranges comparison.
+    initial_verify_result = verify_security(initial_code, task)
+
+    if CONFIG["run_repair"] and not initial_result["passed"]:
+        best_result = initial_verify_result
         for attempt in range(CONFIG["max_repair_attempts"]):
             if best_result["passed"]:
                 break
@@ -79,7 +80,7 @@ def run_single_security_task(task: dict) -> dict:
             total_repair_latency += round(time.time() - t0, 3)
 
             candidate_code   = trim_repetition(extract_code(repair_response))
-            candidate_result = evaluate_security(candidate_code, task)
+            candidate_result = verify_security(candidate_code, task)
 
             print(candidate_code)
             print(f"\n[ATTEMPT {repair_attempts}]  passed={candidate_result['passed']}  "
@@ -96,6 +97,8 @@ def run_single_security_task(task: dict) -> dict:
             else:
                 last_rejected_feedback = candidate_result["feedback"]
                 print("  --> No improvement, best result unchanged.")
+    else:
+        best_result = initial_verify_result
 
     final_result = best_result
     repair_latency = total_repair_latency if repair_attempts > 0 else None
@@ -112,12 +115,24 @@ def run_single_security_task(task: dict) -> dict:
 
     # Reuse is_better() rather than a separate num_findings-only check, so
     # "improved" agrees with what the repair loop itself just decided.
-    improved = not initial_result["passed"] and is_better(final_result, initial_result)
+    # Compared against initial_verify_result (not initial_result), since
+    # final_result is verify-based - comparing across detect_security() and
+    # verify_security() scores would be apples to oranges.
+    improved = not initial_result["passed"] and is_better(final_result, initial_verify_result)
 
     print(f"\n[FINAL]  passed={final_result['passed']}  "
           f"findings={final_result['num_findings']}  "
           f"score={final_result['score']}  "
           f"repair_attempts={repair_attempts}")
+
+    # model_calls_total: 1 initial generation (Mode A only - initial_latency
+    # is None for Mode B, which never generates) + one call per repair
+    # attempt. tool_calls is always 0 here - no tool-calling agent involved -
+    # kept as an explicit column anyway so it lines up with agent/runner.py's
+    # same-named column in the shared comparison schema (see
+    # security/improvement_tickets_phase20.md's I10).
+    model_calls_total = (0 if initial_latency is None else 1) + repair_attempts
+    latency_seconds_total = (initial_latency or 0.0) + (total_repair_latency or 0.0)
 
     return {
         "task_id":                        task["task_id"],
@@ -125,6 +140,15 @@ def run_single_security_task(task: dict) -> dict:
         "category":                       task["category"],
         "lang":                           task.get("lang", "python"),
         "pipeline":                       "iterative",
+        # Shared cross-pipeline comparison columns (also present, with the
+        # same meaning, in agent/runner.py's result rows) - source/source_index
+        # are None for hand-written tasks, set for dataset-derived ones.
+        "source":                         task.get("source"),
+        "source_index":                   task.get("source_index"),
+        "benchmark_mode":                 benchmark_mode,
+        "model_calls_total":              model_calls_total,
+        "tool_calls":                     0,
+        "latency_seconds_total":          round(latency_seconds_total, 3),
         "initial_passed":                 initial_result["passed"],
         "final_passed":                   final_result["passed"],
         "initial_score":                  initial_result["score"],
@@ -150,11 +174,72 @@ def run_single_security_task(task: dict) -> dict:
         "induced_expected_vuln":          induced_expected_vuln,
         "repaired_expected_vuln":         repaired_expected_vuln,
         # Raw code kept so later steps (e.g. run_check_layer_ablation) can
-        # re-run evaluate_security() under different CONFIG flags without
-        # needing a new server call.
+        # re-run detect_security()/verify_security() under different CONFIG
+        # flags without needing a new server call.
         "initial_code":                   initial_code,
         "final_code":                     best_code,
     }
+
+
+def run_single_security_task(task: dict) -> dict:
+    """Mode A (manual_generation_comparison): generates fresh code from
+    task["prompt"], then hands off to the shared repair loop."""
+    sep = "=" * 60
+    print(f"\n{sep}")
+    print(f"Task: {task['task_id']}  |  Category: {task['category']}")
+    print(sep)
+
+    # Initial generation
+    initial_request  = build_request(task["prompt"])
+    # This loop's own generate -> check -> repair logic assumes a plain,
+    # tool-free server (extract_code() has no idea what a <tool_call> block
+    # is) - expected_tools=[] fails fast instead of silently treating raw
+    # tool-call text as "generated code" if the server was left running
+    # with --tools from an earlier agent test.
+    initial_response = call_generator(initial_request, expected_tools=[])
+    initial_code     = trim_repetition(extract_code(initial_response))
+    initial_result   = detect_security(initial_code, task)
+    initial_latency  = initial_response["performance"]["latency_seconds"]
+
+    print("\n[INITIAL CODE]")
+    print(initial_code)
+    print(f"\n[INITIAL]  passed={initial_result['passed']}  "
+          f"findings={initial_result['num_findings']}  "
+          f"score={initial_result['score']}")
+    print(f"  {initial_result['feedback']}")
+
+    return _run_repair_loop(task, initial_code, initial_result, initial_latency,
+                             benchmark_mode="manual_generation_comparison")
+
+
+def run_repair_from_initial_code(task: dict, initial_code: str) -> dict:
+    """Mode B (dataset_repair_comparison): starts from an already-written
+    initial_code (typically a dataset sample's known-vulnerable "rejected"
+    solution) instead of generating one - no model call, no
+    initial_latency_seconds. Everything from the detect_security() check
+    onward is identical to run_single_security_task(), so the iterative
+    pipeline can be scored on the exact same starting code the agent
+    pipeline's Mode B tasks receive (see dataset_sample_to_agent_task()) -
+    previously the iterative "benchmark" always generated fresh code from the
+    dataset's question, while the agent "benchmark" was handed the dataset's
+    rejected code directly, making the two dataset-derived comparisons
+    structurally different tasks, not just different orchestration."""
+    sep = "=" * 60
+    print(f"\n{sep}")
+    print(f"Task: {task['task_id']}  |  Category: {task['category']}  |  (Mode B: pre-supplied code)")
+    print(sep)
+
+    initial_result = detect_security(initial_code, task)
+
+    print("\n[INITIAL CODE]")
+    print(initial_code)
+    print(f"\n[INITIAL]  passed={initial_result['passed']}  "
+          f"findings={initial_result['num_findings']}  "
+          f"score={initial_result['score']}")
+    print(f"  {initial_result['feedback']}")
+
+    return _run_repair_loop(task, initial_code, initial_result, initial_latency=None,
+                             benchmark_mode="dataset_repair_comparison")
 
 
 def run_security_experiment(tasks: list) -> pd.DataFrame:
@@ -165,6 +250,25 @@ def run_security_experiment(tasks: list) -> pd.DataFrame:
     for task in tqdm(tasks, desc="Security evaluation"):
         result = run_task_guarded(
             run_single_security_task, task,
+            {"initial_passed": None, "final_passed": None},
+        )
+        results.append(result)
+    return pd.DataFrame(results)
+
+
+def run_dataset_repair_experiment(tasks_with_code: list) -> pd.DataFrame:
+    """Mode B (dataset_repair_comparison) batch runner - the
+    run_security_experiment() counterpart for run_repair_from_initial_code(),
+    used when initial_code doesn't come from a fresh generation (e.g. the
+    dataset's "rejected" solution, extracted alongside a dataset_sample_to_task()
+    task). tasks_with_code is a list of (task, initial_code) tuples."""
+    import pandas as pd
+    from tqdm.auto import tqdm
+
+    results = []
+    for task, initial_code in tqdm(tasks_with_code, desc="Dataset-repair evaluation"):
+        result = run_task_guarded(
+            lambda t, code=initial_code: run_repair_from_initial_code(t, code), task,
             {"initial_passed": None, "final_passed": None},
         )
         results.append(result)
@@ -233,7 +337,12 @@ def run_paired_repair_comparison(tasks: list, initial_codes: dict, repair_server
             passed_count = improved_count = findings_before = findings_after = 0
             for task in eligible_tasks:
                 initial_code = initial_codes[task["task_id"]]
-                initial_result = evaluate_security(initial_code, task)
+                # Scored with verify_security() throughout, like the main
+                # repair loop - this function only ever compares repair
+                # quality, so every candidate (incl. the starting point)
+                # needs to be on the same tool set for is_better() to mean
+                # anything.
+                initial_result = verify_security(initial_code, task)
                 best_code, best_result = initial_code, initial_result
 
                 for _ in range(CONFIG["max_repair_attempts"]):
@@ -242,7 +351,7 @@ def run_paired_repair_comparison(tasks: list, initial_codes: dict, repair_server
                     repair_request = build_repair_request(task, best_code, best_result)
                     repair_response = call_repair_generator(repair_request, expected_tools=[])
                     candidate_code = trim_repetition(extract_code(repair_response))
-                    candidate_result = evaluate_security(candidate_code, task)
+                    candidate_result = verify_security(candidate_code, task)
                     if is_better(candidate_result, best_result):
                         best_code, best_result = candidate_code, candidate_result
 
@@ -267,38 +376,36 @@ def run_paired_repair_comparison(tasks: list, initial_codes: dict, repair_server
     return pd.DataFrame(rows)
 
 
-ABLATION_CONFIGS = [
-    ("Custom only",               {"use_custom_checks": True,  "use_bandit": False, "use_semgrep": False, "use_cppcheck": False}),
-    ("Custom + Bandit",           {"use_custom_checks": True,  "use_bandit": True,  "use_semgrep": False, "use_cppcheck": False}),
-    ("Custom + Bandit + Semgrep", {"use_custom_checks": True,  "use_bandit": True,  "use_semgrep": True,  "use_cppcheck": False}),
-]
-
-
 def run_check_layer_ablation(df: pd.DataFrame, label: str) -> pd.DataFrame:
-    """Re-evaluates each row's already-generated `final_code` under every
-    ABLATION_CONFIGS flag combination. No generator calls - pure re-scoring.
-    use_cppcheck is forced off for every tier (none of the labels mention
-    it) - without this, C++ rows would silently include cppcheck findings
-    in every tier including "Custom only", since it defaults to True."""
+    """Re-evaluates each row's already-generated `final_code` under Detect
+    only, Verify only, and Detect+Verify combined - shows how much each
+    phase independently contributes, and what combining them changes,
+    without needing a new server call. Replaces the old per-layer
+    (Custom/Bandit/Semgrep) ablation, which no longer maps cleanly onto the
+    detect/verify split - Custom Checks are detect-only by design now, so
+    "Custom only vs. +Bandit vs. +Semgrep" mixed tools from both phases."""
     import pandas as pd
 
-    original_flags = {k: CONFIG[k] for k in ("use_custom_checks", "use_bandit", "use_semgrep", "use_cppcheck")}
     rows = []
-    try:
-        for config_label, flags in ABLATION_CONFIGS:
-            CONFIG.update(flags)
-            passed_flags, finding_counts = [], []
-            for _, row in df.iterrows():
-                task = {"task_id": row["task_id"], "category": row["category"], "lang": row.get("lang", "python")}
-                result = evaluate_security(row["final_code"], task)
-                passed_flags.append(result["passed"])
-                finding_counts.append(result["num_findings"])
-            rows.append({
-                "Task Set":     label,
-                "Layers":       config_label,
-                "Pass Rate":    round(sum(passed_flags) / len(passed_flags), 2),
-                "Avg Findings": round(sum(finding_counts) / len(finding_counts), 2),
-            })
-    finally:
-        CONFIG.update(original_flags)
+    for config_label in ("Detect only", "Verify only", "Detect + Verify"):
+        passed_flags, finding_counts = [], []
+        for _, row in df.iterrows():
+            task = {"task_id": row["task_id"], "category": row["category"], "lang": row.get("lang", "python")}
+            code = row["final_code"]
+            if config_label == "Detect only":
+                result = detect_security(code, task)
+            elif config_label == "Verify only":
+                result = verify_security(code, task)
+            else:
+                detect_raw = detect_security(code, task)["details"]["raw_findings"]
+                verify_raw = verify_security(code, task)["details"]["raw_findings"]
+                result = build_result_from_findings(detect_raw + verify_raw)
+            passed_flags.append(result["passed"])
+            finding_counts.append(result["num_findings"])
+        rows.append({
+            "Task Set":     label,
+            "Layers":       config_label,
+            "Pass Rate":    round(sum(passed_flags) / len(passed_flags), 2),
+            "Avg Findings": round(sum(finding_counts) / len(finding_counts), 2),
+        })
     return pd.DataFrame(rows)

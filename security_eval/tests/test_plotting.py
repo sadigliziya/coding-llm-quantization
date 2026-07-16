@@ -11,7 +11,9 @@ import pandas as pd
 import pytest
 
 from security_eval.plotting import (
-    plot_agent_comparison,
+    _match_by_source_index,
+    plot_agent_dataset_repair_comparison,
+    plot_agent_manual_comparison,
     plot_comparison,
     plot_findings_by_category,
     plot_findings_by_tool,
@@ -118,14 +120,34 @@ def test_plot_findings_by_tool_counts_raw_findings_per_tool():
     fig = plot_findings_by_tool(_tool_df())
     ax = fig.axes[0]
     tools = [t.get_text() for t in ax.get_xticklabels()]
-    assert tools == ["Custom Checks", "Bandit", "Semgrep"]
+    assert tools == ["Custom Checks", "Bandit", "Semgrep", "cppcheck", "dlint", "flawfinder"]
 
     initial_bar, after_bar = ax.containers
     heights = dict(zip(tools, (b.get_height() for b in initial_bar)))
-    assert heights == {"Custom Checks": 1, "Bandit": 2, "Semgrep": 1}
+    assert heights == {"Custom Checks": 1, "Bandit": 2, "Semgrep": 1, "cppcheck": 0, "dlint": 0, "flawfinder": 0}
 
     after_heights = dict(zip(tools, (b.get_height() for b in after_bar)))
-    assert after_heights == {"Custom Checks": 1, "Bandit": 0, "Semgrep": 0}
+    assert after_heights == {"Custom Checks": 1, "Bandit": 0, "Semgrep": 0, "cppcheck": 0, "dlint": 0, "flawfinder": 0}
+
+
+def test_plot_findings_by_tool_counts_cppcheck_dlint_flawfinder():
+    # Regression test for the CPPCHECK/DLINT/FLAWFINDER prefixes silently
+    # falling through _count_findings_by_tool()'s "if tool:" check.
+    def findings(*check_ids):
+        return json.dumps([{"check_id": cid, "severity": "HIGH", "message": "x"} for cid in check_ids])
+
+    df = pd.DataFrame([{
+        "initial_raw_findings_json": findings("CPPCHECK_nullPointer", "DLINT_DUO104", "FLAWFINDER_gets"),
+        "final_raw_findings_json": findings(),
+    }])
+    fig = plot_findings_by_tool(df)
+    ax = fig.axes[0]
+    tools = [t.get_text() for t in ax.get_xticklabels()]
+    initial_bar = ax.containers[0]
+    heights = dict(zip(tools, (b.get_height() for b in initial_bar)))
+    assert heights["cppcheck"] == 1
+    assert heights["dlint"] == 1
+    assert heights["flawfinder"] == 1
 
 
 def test_plot_findings_by_tool_counts_multiple_tools_on_the_same_vulnerability():
@@ -168,81 +190,154 @@ def test_plot_comparison_saves_file(tmp_path):
     assert out.stat().st_size > 0
 
 
-# --- plot_agent_comparison: iterative repair loop vs. tool-calling agent ---
+# --- plot_agent_manual_comparison / plot_agent_dataset_repair_comparison:
+# iterative repair loop vs. tool-calling agent, Mode A and Mode B ---
 def _iterative_loop_df():
     return pd.DataFrame([
-        {"final_passed": True, "repair_attempts": 1},
-        {"final_passed": False, "repair_attempts": 3},
+        {"final_passed": True, "model_calls_total": 2},
+        {"final_passed": False, "model_calls_total": 4},
     ])
 
 
 def _tool_calling_agent_df():
     return pd.DataFrame([
-        {"final_passed": True, "model_calls": 2},
-        {"final_passed": True, "model_calls": 1},
+        {"final_passed": True, "model_calls_total": 2},
+        {"final_passed": True, "model_calls_total": 1},
     ])
 
 
-def test_plot_agent_comparison_returns_figure_with_two_panels():
-    fig = plot_agent_comparison(_iterative_loop_df(), _tool_calling_agent_df())
+def test_plot_agent_manual_comparison_returns_figure_with_two_panels():
+    fig = plot_agent_manual_comparison(_iterative_loop_df(), _tool_calling_agent_df())
     assert len(fig.axes) == 2
 
 
-def test_plot_agent_comparison_has_regression_protection_caption():
-    fig = plot_agent_comparison(_iterative_loop_df(), _tool_calling_agent_df())
+def test_plot_agent_manual_comparison_has_regression_protection_caption():
+    fig = plot_agent_manual_comparison(_iterative_loop_df(), _tool_calling_agent_df())
     caption_texts = [t.get_text() for t in fig.texts]
     assert any("regression protection" in t for t in caption_texts)
 
 
-def test_plot_agent_comparison_pass_rate_bars_match_means():
-    fig = plot_agent_comparison(_iterative_loop_df(), _tool_calling_agent_df())
+def test_plot_agent_manual_comparison_pass_rate_bars_match_means():
+    fig = plot_agent_manual_comparison(_iterative_loop_df(), _tool_calling_agent_df())
     pass_rate_ax = fig.axes[0]
     heights = [bar.get_height() for bar in pass_rate_ax.patches]
     assert heights == pytest.approx([0.5, 1.0])
 
 
-def test_plot_agent_comparison_generation_cost_bars_match_means():
-    fig = plot_agent_comparison(_iterative_loop_df(), _tool_calling_agent_df())
+def test_plot_agent_manual_comparison_generation_cost_bars_match_means():
+    fig = plot_agent_manual_comparison(_iterative_loop_df(), _tool_calling_agent_df())
     cost_ax = fig.axes[1]
     heights = [bar.get_height() for bar in cost_ax.patches]
-    # Iterative: mean(1 + repair_attempts) = mean(2, 4) = 3.0; Agent: mean(2, 1) = 1.5.
+    # Iterative: mean(2, 4) = 3.0; Agent: mean(2, 1) = 1.5 - both read from
+    # the shared model_calls_total column now (see I10).
     assert heights == pytest.approx([3.0, 1.5])
 
 
-def test_plot_agent_comparison_saves_file(tmp_path):
-    out = tmp_path / "agent_comparison.png"
-    plot_agent_comparison(_iterative_loop_df(), _tool_calling_agent_df(), save_path=str(out))
+def test_plot_agent_manual_comparison_saves_file(tmp_path):
+    out = tmp_path / "agent_manual_comparison.png"
+    plot_agent_manual_comparison(_iterative_loop_df(), _tool_calling_agent_df(), save_path=str(out))
     assert out.exists()
     assert out.stat().st_size > 0
 
 
-# --- Optional third bar group for the dataset-derived agent benchmark ---
-def _tool_calling_agent_benchmark_df():
+# --- Mode B: dataset-repair comparison (sample-matched via source_index) ---
+def _iterative_repair_df():
     return pd.DataFrame([
-        {"final_passed": True, "model_calls": 2},
-        {"final_passed": False, "model_calls": 3},
-        {"final_passed": False, "model_calls": 1},
+        {"final_passed": True, "model_calls_total": 1},
+        {"final_passed": False, "model_calls_total": 3},
+        {"final_passed": True, "model_calls_total": 0},
     ])
 
 
-def test_plot_agent_comparison_without_benchmark_df_still_has_two_bars():
-    fig = plot_agent_comparison(_iterative_loop_df(), _tool_calling_agent_df())
-    assert len(fig.axes[0].patches) == 2
+def _agent_repair_df():
+    return pd.DataFrame([
+        {"final_passed": True, "model_calls_total": 2},
+        {"final_passed": False, "model_calls_total": 3},
+        {"final_passed": False, "model_calls_total": 1},
+    ])
 
 
-def test_plot_agent_comparison_with_benchmark_df_adds_a_third_bar():
-    fig = plot_agent_comparison(
-        _iterative_loop_df(), _tool_calling_agent_df(), _tool_calling_agent_benchmark_df(),
-    )
-    pass_rate_ax = fig.axes[0]
-    assert len(pass_rate_ax.patches) == 3
-    heights = [bar.get_height() for bar in pass_rate_ax.patches]
-    # benchmark mean(True, False, False) = 1/3
-    assert heights == pytest.approx([0.5, 1.0, 1 / 3])
+def test_plot_agent_dataset_repair_comparison_returns_figure_with_two_panels():
+    fig = plot_agent_dataset_repair_comparison(_iterative_repair_df(), _agent_repair_df())
+    assert len(fig.axes) == 2
 
 
-def test_plot_agent_comparison_ignores_empty_benchmark_df():
-    fig = plot_agent_comparison(
-        _iterative_loop_df(), _tool_calling_agent_df(), pd.DataFrame(),
-    )
-    assert len(fig.axes[0].patches) == 2
+def test_plot_agent_dataset_repair_comparison_pass_rate_bars_match_means():
+    fig = plot_agent_dataset_repair_comparison(_iterative_repair_df(), _agent_repair_df())
+    heights = [bar.get_height() for bar in fig.axes[0].patches]
+    # iterative mean(True, False, True) = 2/3; agent mean(True, False, False) = 1/3
+    assert heights == pytest.approx([2 / 3, 1 / 3])
+
+
+def test_plot_agent_dataset_repair_comparison_handles_empty_df():
+    fig = plot_agent_dataset_repair_comparison(_iterative_repair_df(), pd.DataFrame())
+    heights = [bar.get_height() for bar in fig.axes[0].patches]
+    assert heights == pytest.approx([2 / 3, 0.0])
+
+
+def test_plot_agent_dataset_repair_comparison_saves_file(tmp_path):
+    out = tmp_path / "agent_dataset_repair_comparison.png"
+    plot_agent_dataset_repair_comparison(_iterative_repair_df(), _agent_repair_df(), save_path=str(out))
+    assert out.exists()
+    assert out.stat().st_size > 0
+
+
+# --- _match_by_source_index: matched-N pairing when the agent timed out on some samples ---
+def _iterative_with_source_index():
+    # 4 samples: source_index 10 (pass), 20 (fail), 30 (pass), 40 (pass).
+    return pd.DataFrame([
+        {"source_index": 10, "final_passed": True, "model_calls_total": 1},
+        {"source_index": 20, "final_passed": False, "model_calls_total": 3},
+        {"source_index": 30, "final_passed": True, "model_calls_total": 2},
+        {"source_index": 40, "final_passed": True, "model_calls_total": 1},
+    ])
+
+
+def _agent_with_timeout_row():
+    # Only completed 10 and 20 (both pass); 30 timed out (NaN source_index,
+    # matching run_task_guarded()'s fallback row shape); 40 never attempted.
+    return pd.DataFrame([
+        {"source_index": 10.0, "final_passed": True, "model_calls_total": 2},
+        {"source_index": 20.0, "final_passed": True, "model_calls_total": 1},
+        {"source_index": float("nan"), "final_passed": None, "model_calls_total": None},
+    ])
+
+
+def test_match_by_source_index_restricts_iterative_to_agents_completed_samples():
+    matched = _match_by_source_index(_iterative_with_source_index(), _agent_with_timeout_row())
+    assert sorted(matched["source_index"].tolist()) == [10, 20]
+
+
+def test_match_by_source_index_handles_float_vs_int_dtype():
+    # agent_df's source_index is float64 (NaN forces the column to float);
+    # iterative_df's is a clean int column - must still match correctly.
+    matched = _match_by_source_index(_iterative_with_source_index(), _agent_with_timeout_row())
+    assert len(matched) == 2
+
+
+def test_match_by_source_index_falls_back_when_column_missing():
+    # No source_index column at all (e.g. Mode A, or an older CSV) - return
+    # iterative_df unchanged rather than dropping everything.
+    it = _iterative_repair_df()
+    matched = _match_by_source_index(it, _agent_repair_df())
+    pd.testing.assert_frame_equal(matched, it)
+
+
+def test_match_by_source_index_falls_back_when_agent_has_no_valid_indices():
+    it = _iterative_with_source_index()
+    all_nan_agent = pd.DataFrame([{"source_index": float("nan"), "final_passed": None}])
+    matched = _match_by_source_index(it, all_nan_agent)
+    pd.testing.assert_frame_equal(matched, it)
+
+
+def test_plot_agent_dataset_repair_comparison_uses_matched_n_not_full_iterative_sample():
+    # Without matching, iterative's pass rate would be mean(True, False,
+    # True, True) = 3/4 over all 4 samples. Matched to the agent's 2
+    # completed samples (10, 20: True, False on the iterative side), it must
+    # be mean(True, False) = 1/2 instead - proves the fix actually changes
+    # the plotted number, not just filters silently to the same result.
+    fig = plot_agent_dataset_repair_comparison(_iterative_with_source_index(), _agent_with_timeout_row())
+    heights = [bar.get_height() for bar in fig.axes[0].patches]
+    # iterative (matched to source_index 10,20): mean(True, False) = 0.5
+    # agent (its own 2 completed rows, both True; NaN row excluded from mean): 1.0
+    assert heights == pytest.approx([0.5, 1.0])

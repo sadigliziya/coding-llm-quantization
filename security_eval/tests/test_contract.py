@@ -13,20 +13,23 @@ def test_config_has_expected_keys():
     for key in (
         "max_new_tokens", "temperature", "run_repair", "max_repair_attempts",
         "use_secure_prompt", "use_custom_checks", "use_bandit", "use_semgrep",
-        "use_cppcheck",
+        "use_cppcheck", "use_dlint", "use_flawfinder",
         "server_url", "repair_server_url", "repair_temperature",
         "repair_max_new_tokens", "benchmark_n", "benchmark_seed",
         "use_gold_reference_repair", "request_timeout_seconds",
     ):
         assert key in CONFIG, key
-    assert EVALUATOR_VERSION == "1.1"
+    assert EVALUATOR_VERSION == "2.0"
     assert "security-conscious developer" in SECURE_CODING_PREFIX
 
 
 def test_security_tasks_shape():
-    assert len(SECURITY_TASKS) == 10
+    # 10 Python tasks (one per category) + 2 C++ tasks (command_injection,
+    # shell_injection_subprocess - the only 2 categories with real C/C++
+    # detection tooling, see security/improvement_tickets_phase20.md).
+    assert len(SECURITY_TASKS) == 12
     ids = [t["task_id"] for t in SECURITY_TASKS]
-    assert ids == [f"sec_{i:03d}" for i in range(1, 11)]
+    assert ids == [f"sec_{i:03d}" for i in range(1, 13)]
     assert all("prompt" in t and "category" in t for t in SECURITY_TASKS)
 
 

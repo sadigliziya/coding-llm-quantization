@@ -36,6 +36,7 @@ def test_health_reports_ready(server_url: str) -> None:
     assert body["status"] == "ready"
     assert body["model_loaded"] is True
     assert body["model_id"] == MODEL_ID
+    assert isinstance(body["max_tool_iterations"], int)
 
 
 # ---------------------------------------------------------------------------

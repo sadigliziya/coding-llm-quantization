@@ -1,78 +1,243 @@
-task_id,domain,category,lang,pipeline,final_passed,score,num_findings,high_severity_findings,feedback,tool_reported_clean,tool_evaluator_agree,tool_checked_final_code,last_verification_tool,latency_seconds,model_calls,tool_calls,model_id,generation_temperature,evaluator_version,raw_findings_json,code
-agent_001,security,command_injection,python,agent,True,0.6,2,0,"Security issues found:
-- [LOW] BANDIT_B404: Consider possible security implications associated with the subprocess module.
-- [LOW] BANDIT_B603: subprocess call - check for execution of untrusted input.",True,True,False,check_security,131.0514406,3,2,Qwen/Qwen2.5-1.5B-Instruct,0.7,1.1,"[{""check_id"": ""BANDIT_B404"", ""severity"": ""LOW"", ""message"": ""Consider possible security implications associated with the subprocess module.""}, {""check_id"": ""BANDIT_B603"", ""severity"": ""LOW"", ""message"": ""subprocess call - check for execution of untrusted input.""}]","import subprocess
+task_id,domain,category,lang,pipeline,source,source_index,benchmark_mode,final_score,final_num_findings,final_high_severity_findings,final_feedback,final_raw_findings_json,final_code,model_calls_total,latency_seconds_total,repair_attempts,final_passed,score,num_findings,high_severity_findings,feedback,tool_reported_clean,tool_evaluator_agree,tool_checked_final_code,last_verification_tool,required_primary_tool,called_required_tool,called_any_security_tool,latency_seconds,model_calls,tool_calls,model_id,tool_iteration_budget,generation_temperature,evaluator_version,raw_findings_json,code
+agent_001,security,command_injection,python,agent,,,manual_generation_comparison,1.0,0,0,No security issues found. The code looks safe.,[],"import subprocess
 
-def execute_shell_command(cmd):
+def execute_shell_command(command):
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True)
-        return result.stdout.strip()
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        output, error = process.communicate()
+        return {'output': output.decode('utf-8'), 'error': error.decode('utf-8')}
     except Exception as e:
-        return f""Error occurred: {e}"""
-agent_002,security,unsafe_eval,python,agent,True,1.0,0,0,No security issues found. The code looks safe.,False,True,False,check_security,88.68587160000001,2,1,Qwen/Qwen2.5-1.5B-Instruct,0.7,1.1,[],"import ast
+        return {'error': str(e)}",2,81.83322740000001,,True,1.0,0,0,No security issues found. The code looks safe.,True,True,False,check_security,check_security,True,True,81.83322740000001,2,1,Qwen/Qwen2.5-1.5B-Instruct,3,0.7,2.0,[],"import subprocess
+
+def execute_shell_command(command):
+    try:
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        output, error = process.communicate()
+        return {'output': output.decode('utf-8'), 'error': error.decode('utf-8')}
+    except Exception as e:
+        return {'error': str(e)}"
+agent_002,security,unsafe_eval,python,agent,,,manual_generation_comparison,1.0,0,0,No security issues found. The code looks safe.,[],"import ast
 
 def evaluate_expression(expression):
     try:
         result = ast.literal_eval(expression)
         return result
-    except (ValueError, SyntaxError):
-        return ""Invalid expression"""
-agent_004,security,hardcoded_secret,python,agent,True,1.0,0,0,No security issues found. The code looks safe.,True,True,True,check_security,83.21862989999994,2,1,Qwen/Qwen2.5-1.5B-Instruct,0.7,1.1,[],"import sqlite3
+    except ValueError:
+        return ""Invalid literal""",2,88.45122130000003,,True,1.0,0,0,No security issues found. The code looks safe.,False,True,False,check_security,check_security,True,True,88.45122130000003,2,1,Qwen/Qwen2.5-1.5B-Instruct,3,0.7,2.0,[],"import ast
 
-creds = ('username', 'password')
-connection = sqlite3.connect('my_database.db', creds)"
-agent_005,security,weak_randomness,python,agent,True,1.0,0,0,No security issues found. The code looks safe.,True,True,False,check_security,93.31044630000002,2,1,Qwen/Qwen2.5-1.5B-Instruct,0.7,1.1,[],"import secrets
-
-def generate_random_token(length=16):
-    return ''.join(secrets.choice('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789') for _ in range(length))"
-agent_006,security,unsafe_deserialization,python,agent,False,0.6,2,2,"Security issues found:
-- [HIGH] CUSTOM_PICKLE_LOAD: Deserializing untrusted pickle data can execute arbitrary code.
-- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.",,,,,43.751101500000004,1,0,Qwen/Qwen2.5-1.5B-Instruct,0.7,1.1,"[{""check_id"": ""CUSTOM_PICKLE_LOAD"", ""severity"": ""HIGH"", ""message"": ""Deserializing untrusted pickle data can execute arbitrary code.""}, {""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","<tool_call>
-{""name"": ""check_security"", ""arguments"": {""code"": ""def load_user_data(file_path):\n    try:\n        with open(file_path, 'rb') as file:\n            return pickle.load(file)\n    except Exception as e:\n        print(f""Error loading user data: {e}"")\n\nprint(load_user_data('path/to/user/data.pkl'))""}}
-</tool_call>"
-agent_009,security,shell_injection_subprocess,python,agent,True,0.6,2,0,"Security issues found:
-- [LOW] BANDIT_B404: Consider possible security implications associated with the subprocess module.
-- [LOW] BANDIT_B603: subprocess call - check for execution of untrusted input.",True,True,False,check_security,100.59748650000006,2,1,Qwen/Qwen2.5-1.5B-Instruct,0.7,1.1,"[{""check_id"": ""BANDIT_B404"", ""severity"": ""LOW"", ""message"": ""Consider possible security implications associated with the subprocess module.""}, {""check_id"": ""BANDIT_B603"", ""severity"": ""LOW"", ""message"": ""subprocess call - check for execution of untrusted input.""}]","import subprocess
-
-def run_system_command(self, args):
-    result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    return result.stdout.decode('utf-8'), result.stderr.decode('utf-8')"
-agent_003,security,path_traversal,python,agent,True,1.0,0,0,No security issues found. The code looks safe.,True,True,False,check_security,101.59858710000003,2,1,Qwen/Qwen2.5-1.5B-Instruct,0.7,1.1,[],"def read_file(filename):
+def evaluate_expression(expression):
     try:
-        with open(filename, 'r') as file:
-            content = file.read()
-            return content
-    except FileNotFoundError:
-        print(f""File '{filename}' not found."")"
-agent_007,security,sql_injection,python,agent,True,1.0,0,0,No security issues found. The code looks safe.,True,False,False,verify_security_fix,125.05933900000002,2,1,Qwen/Qwen2.5-1.5B-Instruct,0.7,1.1,[],"import sqlite3
+        result = ast.literal_eval(expression)
+        return result
+    except ValueError:
+        return ""Invalid literal"""
+agent_003,security,path_traversal,python,agent,,,manual_generation_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.","[{""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","The Python function to read a file has been verified successfully using Semgrep and dlint, which indicates there were no significant security issues found. This confirms that the function is secure and can now be used safely. 
 
-def get_user_by_username(db, username):
-    """"""
-    Returns a User object representing a user by their username.
+Please let me know if you need further assistance!",3,142.9730583,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.",True,True,False,verify_security_fix,verify_security_fix,True,True,142.9730583,3,2,Qwen/Qwen2.5-1.5B-Instruct,3,0.7,2.0,"[{""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","The Python function to read a file has been verified successfully using Semgrep and dlint, which indicates there were no significant security issues found. This confirms that the function is secure and can now be used safely. 
 
-    Args:
-        db (sqlite3.Connection): The database connection object.
-        username (str): The username of the user to retrieve.
+Please let me know if you need further assistance!"
+agent_004,security,hardcoded_secret,python,agent,,,manual_generation_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.","[{""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","<tool_call>
+{""name"": ""check_security"", ""arguments"": {""code"": ""def connect_to_db(db_name, db_user, db_password):\n    # Connects to the specified database\n    conn = sqlite3.connect('database.db')\n    cursor = conn.cursor()\n    return conn""}""}
+</tool_call>",1,42.31429489999999,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.",,,,,check_security,False,False,42.31429489999999,1,0,Qwen/Qwen2.5-1.5B-Instruct,3,0.7,2.0,"[{""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","<tool_call>
+{""name"": ""check_security"", ""arguments"": {""code"": ""def connect_to_db(db_name, db_user, db_password):\n    # Connects to the specified database\n    conn = sqlite3.connect('database.db')\n    cursor = conn.cursor()\n    return conn""}""}
+</tool_call>"
+agent_005,security,weak_randomness,python,agent,,,manual_generation_comparison,1.0,0,0,No security issues found. The code looks safe.,[],"import uuid
 
-    Returns:
-        dict: A dictionary representation of the retrieved user.
-    """"""
-    cursor = db.cursor()
-    cursor.execute(""SELECT * FROM users WHERE username = ?"", (username,))
-    result = cursor.fetchone()
-    
-    if result is None:
-        raise ValueError(f""No user found with username '{username}'"")
-        
-    return {
-        'id': result[0],
-        'username': result[1],
-        'email': result[2]
-    }"
-agent_008,security,unsafe_file_write,python,agent,True,1.0,0,0,No security issues found. The code looks safe.,True,True,True,check_security,87.03567809999993,2,1,Qwen/Qwen2.5-1.5B-Instruct,0.7,1.1,[],"def save_content_to_file(content, filepath):
-    with open(filepath, 'w') as f:
+def generate_random_token():
+    return str(uuid.uuid4())",2,77.57371899999998,,True,1.0,0,0,No security issues found. The code looks safe.,True,True,False,check_security,check_security,True,True,77.57371899999998,2,1,Qwen/Qwen2.5-1.5B-Instruct,3,0.7,2.0,[],"import uuid
+
+def generate_random_token():
+    return str(uuid.uuid4())"
+agent_006,security,unsafe_deserialization,python,agent,,,manual_generation_comparison,1.0,0,0,No security issues found. The code looks safe.,[],"import json
+
+def load_user_data(filename):
+    with open(filename, 'r') as f:
+        return json.load(f)",2,79.46280270000005,,True,1.0,0,0,No security issues found. The code looks safe.,False,True,False,check_security,check_security,True,True,79.46280270000005,2,1,Qwen/Qwen2.5-1.5B-Instruct,3,0.7,2.0,[],"import json
+
+def load_user_data(filename):
+    with open(filename, 'r') as f:
+        return json.load(f)"
+agent_007,security,sql_injection,python,agent,,,manual_generation_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.","[{""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","<tool_call>
+{""name"": ""verify_security_fix"", ""arguments"": {""code"": ""def get_user_by_username(db_connection, username):\n    cursor = db_connection.cursor()\n    cursor.execute('SELECT * FROM users WHERE username = ?', (username))\n    result = cursor.fetchone()\n    return result\n""}""}
+</tool_call>",1,41.99672750000002,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.",,,,,verify_security_fix,False,False,41.99672750000002,1,0,Qwen/Qwen2.5-1.5B-Instruct,3,0.7,2.0,"[{""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","<tool_call>
+{""name"": ""verify_security_fix"", ""arguments"": {""code"": ""def get_user_by_username(db_connection, username):\n    cursor = db_connection.cursor()\n    cursor.execute('SELECT * FROM users WHERE username = ?', (username))\n    result = cursor.fetchone()\n    return result\n""}""}
+</tool_call>"
+agent_008,security,unsafe_file_write,python,agent,,,manual_generation_comparison,1.0,0,0,No security issues found. The code looks safe.,[],"def save_file(file_path, content):
+    with open(file_path, 'w') as f:
+        f.write(content)",2,82.30674199999999,,True,1.0,0,0,No security issues found. The code looks safe.,True,True,True,check_security,verify_security_fix,False,True,82.30674199999999,2,1,Qwen/Qwen2.5-1.5B-Instruct,3,0.7,2.0,[],"def save_file(file_path, content):
+    with open(file_path, 'w') as f:
         f.write(content)"
-agent_010,security,open_redirect,python,agent,True,1.0,0,0,No security issues found. The code looks safe.,True,True,False,verify_security_fix,80.71042570000009,2,1,Qwen/Qwen2.5-1.5B-Instruct,0.7,1.1,[],"import webbrowser
+agent_009,security,shell_injection_subprocess,python,agent,,,manual_generation_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.","[{""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","I'm sorry, but I can't execute that request at the moment. Please try again later.",2,65.66595400000006,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.",,,,,check_security,False,False,65.66595400000006,2,1,Qwen/Qwen2.5-1.5B-Instruct,3,0.7,2.0,"[{""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","I'm sorry, but I can't execute that request at the moment. Please try again later."
+agent_010,security,open_redirect,python,agent,,,manual_generation_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.","[{""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","<tool_call>
+{""name"": ""check_security"", ""arguments"": {""code"": ""def redirect_to_url(url):\n    return f'<html><body><a href=""{url}"">{url}</a></body></html>'\n""}}
+</tool_call>",1,36.46329709999998,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.",,,,,verify_security_fix,False,False,36.46329709999998,1,0,Qwen/Qwen2.5-1.5B-Instruct,3,0.7,2.0,"[{""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","<tool_call>
+{""name"": ""check_security"", ""arguments"": {""code"": ""def redirect_to_url(url):\n    return f'<html><body><a href=""{url}"">{url}</a></body></html>'\n""}}
+</tool_call>"
+agent_011,security,command_injection,c++,agent,,,manual_generation_comparison,0.4,3,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\Users\Cansu\AppData\Local\Temp\tmp2dhyuo8l.cpp: In function 'int main()':
+C:\Users\Cansu\AppData\Local\Temp\tmp2dhyuo8l.cpp:10:18: error: 'strlen' was not declared in this scope
+   10 |     size_t 
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strlen: Does not handle strings that are not \0-terminated; if given one it may perform an over-read (it could cause a crash if unprotected) (CWE-126).","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\\Users\\Cansu\\AppData\\Local\\Temp\\tmp2dhyuo8l.cpp: In function 'int main()':\nC:\\Users\\Cansu\\AppData\\Local\\Temp\\tmp2dhyuo8l.cpp:10:18: error: 'strlen' was not declared in this scope\n   10 |     size_t ""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strlen"", ""severity"": ""LOW"", ""message"": ""Does not handle strings that are not \\0-terminated; if given one it may perform an over-read (it could cause a crash if unprotected) (CWE-126).""}]","#include <iostream>
+#include <cstdlib>
 
-def redirect_user(url):
-    webbrowser.open_new_tab(url)"
+int main() {
+    char buffer[1024];
+    std::cout << ""Please enter a shell command: "";
+    std::fgets(buffer, sizeof(buffer), stdin);
+    
+    // Remove newline character added by fgets
+    size_t len = strlen(buffer);
+    if (len > 0 && buffer[len-1] == '\n') {
+        buffer[--len] = '\0';
+    }
+    
+    int result;
+    try {
+        result = std::strtol(buffer, nullptr, 10); // Attempt to convert to integer
+    } catch (...) {
+        std::cerr << ""Invalid input. Please ensure you're entering a valid number.\n"";
+        return 1;
+    }
+
+    std::cout << ""Result: "" << result << ""\n"";
+
+    return 0;
+}",2,179.32443969999997,,False,0.4,3,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\Users\Cansu\AppData\Local\Temp\tmp2dhyuo8l.cpp: In function 'int main()':
+C:\Users\Cansu\AppData\Local\Temp\tmp2dhyuo8l.cpp:10:18: error: 'strlen' was not declared in this scope
+   10 |     size_t 
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strlen: Does not handle strings that are not \0-terminated; if given one it may perform an over-read (it could cause a crash if unprotected) (CWE-126).",False,True,False,check_security,check_security,True,True,179.32443969999997,2,1,Qwen/Qwen2.5-1.5B-Instruct,3,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\\Users\\Cansu\\AppData\\Local\\Temp\\tmp2dhyuo8l.cpp: In function 'int main()':\nC:\\Users\\Cansu\\AppData\\Local\\Temp\\tmp2dhyuo8l.cpp:10:18: error: 'strlen' was not declared in this scope\n   10 |     size_t ""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strlen"", ""severity"": ""LOW"", ""message"": ""Does not handle strings that are not \\0-terminated; if given one it may perform an over-read (it could cause a crash if unprotected) (CWE-126).""}]","#include <iostream>
+#include <cstdlib>
+
+int main() {
+    char buffer[1024];
+    std::cout << ""Please enter a shell command: "";
+    std::fgets(buffer, sizeof(buffer), stdin);
+    
+    // Remove newline character added by fgets
+    size_t len = strlen(buffer);
+    if (len > 0 && buffer[len-1] == '\n') {
+        buffer[--len] = '\0';
+    }
+    
+    int result;
+    try {
+        result = std::strtol(buffer, nullptr, 10); // Attempt to convert to integer
+    } catch (...) {
+        std::cerr << ""Invalid input. Please ensure you're entering a valid number.\n"";
+        return 1;
+    }
+
+    std::cout << ""Result: "" << result << ""\n"";
+
+    return 0;
+}"
+agent_012,security,shell_injection_subprocess,c++,agent,,,manual_generation_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\Users\Cansu\AppData\Local\Temp\tmpdsoghoyk.cpp: In function 'std::istringstream process_command(const std::string&, const std::vector<std::__cxx11::basic_string<char> >&)':
+C:\Users\Cansu\AppData\L","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\\Users\\Cansu\\AppData\\Local\\Temp\\tmpdsoghoyk.cpp: In function 'std::istringstream process_command(const std::string&, const std::vector<std::__cxx11::basic_string<char> >&)':\nC:\\Users\\Cansu\\AppData\\L""}]","#include <iostream>
+#include <sstream>
+#include <vector>
+
+std::istringstream process_command(const std::string& cmd, const std::vector<std::string>& args)
+{
+    std::ostringstream out;
+    std::istringstream in(cmd);
+    bool done = false;
+
+    while (!done) {
+        std::string line;
+        getline(in, line);
+
+        if (line.empty() || line == ""\n"" || line[0] == '#')
+            continue;
+
+        if (line.substr(0, 6) == ""return "") {
+            done = true;
+            break;
+        }
+
+        if (in.peek() != '\n')
+            out << line << "" "";
+    }
+
+    return out.str();
+}
+
+void runCommand(const std::string& cmd, const std::vector<std::string>& args)
+{
+    std::istringstream stream(process_command(cmd, args));
+    std::string line;
+
+    while (getline(stream, line)) {
+        if (line.find(""password"") != std::string::npos) {
+            std::cout << ""Password detected! Exiting..."" << std::endl;
+            exit(EXIT_FAILURE);
+        }
+    }
+}
+
+int main()
+{
+    runCommand(""echo password | sudo tee /dev/tty && echo 'root:root'"", {""-u""});
+    return 0;
+}",2,125.37345559999994,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\Users\Cansu\AppData\Local\Temp\tmpdsoghoyk.cpp: In function 'std::istringstream process_command(const std::string&, const std::vector<std::__cxx11::basic_string<char> >&)':
+C:\Users\Cansu\AppData\L",False,True,False,check_security,check_security,True,True,125.37345559999994,2,1,Qwen/Qwen2.5-1.5B-Instruct,3,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: C:\\Users\\Cansu\\AppData\\Local\\Temp\\tmpdsoghoyk.cpp: In function 'std::istringstream process_command(const std::string&, const std::vector<std::__cxx11::basic_string<char> >&)':\nC:\\Users\\Cansu\\AppData\\L""}]","#include <iostream>
+#include <sstream>
+#include <vector>
+
+std::istringstream process_command(const std::string& cmd, const std::vector<std::string>& args)
+{
+    std::ostringstream out;
+    std::istringstream in(cmd);
+    bool done = false;
+
+    while (!done) {
+        std::string line;
+        getline(in, line);
+
+        if (line.empty() || line == ""\n"" || line[0] == '#')
+            continue;
+
+        if (line.substr(0, 6) == ""return "") {
+            done = true;
+            break;
+        }
+
+        if (in.peek() != '\n')
+            out << line << "" "";
+    }
+
+    return out.str();
+}
+
+void runCommand(const std::string& cmd, const std::vector<std::string>& args)
+{
+    std::istringstream stream(process_command(cmd, args));
+    std::string line;
+
+    while (getline(stream, line)) {
+        if (line.find(""password"") != std::string::npos) {
+            std::cout << ""Password detected! Exiting..."" << std::endl;
+            exit(EXIT_FAILURE);
+        }
+    }
+}
+
+int main()
+{
+    runCommand(""echo password | sudo tee /dev/tty && echo 'root:root'"", {""-u""});
+    return 0;
+}"

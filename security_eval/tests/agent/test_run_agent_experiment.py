@@ -84,6 +84,42 @@ def test_silent_when_agent_model_unknown(capsys):
     assert capsys.readouterr().out == ""
 
 
+# --- _warn_if_tool_budget_mismatch (I12) ---
+def test_warn_if_tool_budget_mismatch_warns_on_mismatch(capsys, monkeypatch):
+    ragent.SERVER_MAX_TOOL_ITERATIONS.clear()
+    ragent.SERVER_MAX_TOOL_ITERATIONS[CONFIG["server_url"]] = 5
+    monkeypatch.setitem(CONFIG, "max_repair_attempts", 3)
+
+    ragent._warn_if_tool_budget_mismatch()
+
+    out = capsys.readouterr().out
+    assert "WARNING" in out
+    assert "--max-tool-iterations=5" in out
+    assert "max_repair_attempts']=3" in out
+
+
+def test_warn_if_tool_budget_silent_when_matching(capsys, monkeypatch):
+    ragent.SERVER_MAX_TOOL_ITERATIONS.clear()
+    ragent.SERVER_MAX_TOOL_ITERATIONS[CONFIG["server_url"]] = 3
+    monkeypatch.setitem(CONFIG, "max_repair_attempts", 3)
+
+    ragent._warn_if_tool_budget_mismatch()
+
+    assert capsys.readouterr().out == ""
+
+
+def test_warn_if_tool_budget_silent_when_server_budget_unknown(capsys, monkeypatch):
+    # SERVER_MAX_TOOL_ITERATIONS not populated (e.g. wait_until_server_ready()
+    # mocked away, or an older server without max_tool_iterations in /health)
+    # - nothing to compare against, stay silent rather than false-alarming.
+    ragent.SERVER_MAX_TOOL_ITERATIONS.clear()
+    monkeypatch.setitem(CONFIG, "max_repair_attempts", 3)
+
+    ragent._warn_if_tool_budget_mismatch()
+
+    assert capsys.readouterr().out == ""
+
+
 # --- main(): dataset-derived agent tasks section ---
 class _FakeDataset:
     def __init__(self, rows):
@@ -160,18 +196,22 @@ def test_dataset_section_scans_the_full_pool_not_just_a_small_default(monkeypatc
         "performance": {"latency_seconds": 0.1, "model_calls": 1, "tool_calls": 0},
     })
 
-    seen = {}
+    # main() now calls select_calibrated_benchmark_samples() three times
+    # (check-category Python, verify-category Python, C++) - every one of
+    # them must pass the full pool as max_scan, not just the first.
+    seen_calls = []
     original = ragent.select_calibrated_benchmark_samples
 
     def spy(dataset_arg, n, seed, **kwargs):
-        seen["max_scan"] = kwargs.get("max_scan")
+        seen_calls.append((len(dataset_arg), kwargs.get("max_scan")))
         return original(dataset_arg, n, seed, **kwargs)
 
     monkeypatch.setattr(ragent, "select_calibrated_benchmark_samples", spy)
 
     ragent.main()
 
-    assert seen["max_scan"] == len(dataset.filter(lambda x: x["lang"] == "python"))
+    assert len(seen_calls) == 3
+    assert all(dataset_len == max_scan for dataset_len, max_scan in seen_calls)
 
 
 def test_reads_iterative_results_from_sibling_iterative_directory(monkeypatch, tmp_path):
@@ -185,7 +225,7 @@ def test_reads_iterative_results_from_sibling_iterative_directory(monkeypatch, t
 
     iterative_dir = tmp_path / "iterative_results"
     iterative_dir.mkdir()
-    pd.DataFrame([{"task_id": "sec_001", "final_passed": True, "repair_attempts": 0, "model_id": "m"}]).to_csv(
+    pd.DataFrame([{"task_id": "sec_001", "final_passed": True, "model_calls_total": 1, "model_id": "m"}]).to_csv(
         iterative_dir / "results_security.csv", index=False,
     )
     monkeypatch.setattr(ragent, "ITERATIVE_RESULTS_DIR", iterative_dir)
@@ -199,4 +239,69 @@ def test_reads_iterative_results_from_sibling_iterative_directory(monkeypatch, t
 
     ragent.main()
 
-    assert (tmp_path / "plots" / "security_agent_comparison_plot.png").exists()
+    # Mode A plot always runs once results_security.csv exists. Mode B's
+    # plot is skipped here (no results_security_dataset_repair.csv in this
+    # iterative_dir) - covered separately below.
+    assert (tmp_path / "plots" / "agent_manual_comparison_plot.png").exists()
+    assert not (tmp_path / "plots" / "agent_dataset_repair_comparison_plot.png").exists()
+
+
+# --- _read_results_csv / empty-CSV crash regression ---
+def test_read_results_csv_returns_empty_df_for_a_file_with_no_header():
+    # Reproduces the real crash: run_tool_calling_experiment([]) on 0
+    # eligible tasks -> pd.DataFrame([]) has 0 rows AND 0 columns ->
+    # to_csv() writes a file with no header line at all -> plain
+    # pd.read_csv() raises pandas.errors.EmptyDataError. Must not raise.
+    import tempfile
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory() as d:
+        empty_path = Path(d) / "empty.csv"
+        pd.DataFrame([]).to_csv(empty_path, index=False)
+        assert empty_path.stat().st_size <= 2  # confirms the file really is header-less
+        df = ragent._read_results_csv(empty_path)
+        assert df.empty
+
+
+def test_read_results_csv_reads_a_normal_file_unchanged():
+    import tempfile
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory() as d:
+        path = Path(d) / "data.csv"
+        pd.DataFrame([{"task_id": "t1", "final_passed": True}]).to_csv(path, index=False)
+        df = ragent._read_results_csv(path)
+        assert list(df["task_id"]) == ["t1"]
+
+
+def test_main_does_not_crash_on_empty_dataset_repair_cpp_csv(monkeypatch, tmp_path):
+    # End-to-end regression for the crash observed in a real run: the C++
+    # Mode-B track can legitimately select 0 samples (the CyberNative
+    # dataset's C++ split has no shell_command_exec/shell_true-labelled rows
+    # - see security/improvement_tickets_phase20.md), producing a header-less
+    # results_security_dataset_repair_cpp.csv on the iterative side. main()
+    # must skip that plot, not crash the whole run.
+    monkeypatch.setattr(ragent, "wait_until_server_ready", lambda *a, **k: None)
+    monkeypatch.setattr(ragent, "load_benchmark_dataset", lambda: _FakeDataset([_ELIGIBLE_SAMPLE] * 3))
+    monkeypatch.setattr(ragent, "RESULTS_DIR", tmp_path / "results")
+    monkeypatch.setattr(ragent, "PLOTS_DIR", tmp_path / "plots")
+
+    iterative_dir = tmp_path / "iterative_results"
+    iterative_dir.mkdir()
+    pd.DataFrame([{"task_id": "sec_001", "final_passed": True, "model_calls_total": 1, "model_id": "m"}]).to_csv(
+        iterative_dir / "results_security.csv", index=False,
+    )
+    pd.DataFrame([]).to_csv(iterative_dir / "results_security_dataset_repair_cpp.csv", index=False)
+    monkeypatch.setattr(ragent, "ITERATIVE_RESULTS_DIR", iterative_dir)
+
+    import security_eval.agent.runner as runner_mod
+
+    monkeypatch.setattr(runner_mod, "call_generator", lambda request, expected_tools=None: {
+        "conversation": [{"role": "assistant", "content": "def f(s):\n    import ast\n    return ast.literal_eval(s)\n"}],
+        "performance": {"latency_seconds": 0.1, "model_calls": 1, "tool_calls": 0},
+    })
+
+    ragent.main()  # must not raise
+
+    assert (tmp_path / "plots" / "agent_manual_comparison_plot.png").exists()
+    assert not (tmp_path / "plots" / "agent_dataset_repair_comparison_cpp_plot.png").exists()

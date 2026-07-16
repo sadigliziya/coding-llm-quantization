@@ -11,14 +11,19 @@ from pathlib import Path
 
 THIS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = THIS_DIR.parent.parent
-RESULTS_DIR = THIS_DIR / "results"
-PLOTS_DIR = THIS_DIR / "plots"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 import pandas as pd
 
+from security_eval.paths import scoped_dir
 from security_eval.plotting import plot_comparison, plot_findings_by_category, plot_findings_by_tool
+
+# scoped_dir() nests these under $SECURITY_RUN_TAG if set, so plots can be
+# regenerated for a specific model's saved results instead of always the
+# untagged folder - unset (the default) keeps the plain results/plots dirs.
+RESULTS_DIR = scoped_dir(THIS_DIR / "results")
+PLOTS_DIR = scoped_dir(THIS_DIR / "plots")
 
 # Edit these to restyle the plots without touching plotting.py.
 COLORS = {

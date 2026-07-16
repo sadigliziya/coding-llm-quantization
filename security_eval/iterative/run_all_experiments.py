@@ -6,8 +6,18 @@ Start the server first (see inference_server/demo/README.md), then:
     python security_eval/iterative/run_all_experiments.py
 
 Writes results_security.csv, results_security_benchmark.csv,
-results_security_cpp.csv into security_eval/iterative/results/, and all plots
-(including security_comparison_plot.png) into security_eval/iterative/plots/.
+results_security_cpp.csv, results_security_dataset_repair.csv,
+results_security_dataset_repair_cpp.csv into security_eval/iterative/results/,
+and all plots (including security_comparison_plot.png) into
+security_eval/iterative/plots/.
+
+results_security_dataset_repair(_cpp).csv (Mode B) uses the SAME selection
+parameters (n, seed, check_fn, allowed_categories) as
+agent/run_agent_experiment.py's dataset-derived Mode B tasks, so both
+pipelines draw the identical dataset rows (verifiable via the source_index
+column) - unlike results_security_benchmark.csv/results_security_cpp.csv
+(Mode A: generates fresh code from the dataset's question), which has no
+agent-side counterpart to compare against.
 """
 from __future__ import annotations
 
@@ -16,26 +26,39 @@ from pathlib import Path
 
 THIS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = THIS_DIR.parent.parent
-RESULTS_DIR = THIS_DIR / "results"
-PLOTS_DIR = THIS_DIR / "plots"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 import pandas as pd  # noqa: E402
 
+from security_eval.paths import scoped_dir  # noqa: E402
+
+# scoped_dir() nests these under $SECURITY_RUN_TAG if set, so different
+# models' runs (e.g. security.sh on Kaggle, once per model) don't overwrite
+# each other - unset (the default) keeps the plain results/plots dirs.
+RESULTS_DIR = scoped_dir(THIS_DIR / "results")
+PLOTS_DIR = scoped_dir(THIS_DIR / "plots")
+
 from security_eval import (  # noqa: E402
+    AGENT_CHECK_SUPPORTED_CATEGORIES,
+    AGENT_CHECK_SUPPORTED_CATEGORIES_CPP,
+    AGENT_VERIFY_SUPPORTED_CATEGORIES,
     CONFIG,
     EVALUATOR_VERSION,
     SECURITY_TASKS,
+    _detect_only_findings,
+    _verify_only_findings,
     calibrate_evaluator,
     dataset_sample_to_task,
     load_benchmark_dataset,
     report_evaluator_availability,
     run_check_layer_ablation,
+    run_dataset_repair_experiment,
     run_security_experiment,
     select_calibrated_benchmark_samples,
     wait_until_server_ready,
 )
+from security_eval.extract import extract_code
 from security_eval.plotting import plot_comparison, plot_findings_by_category, plot_findings_by_tool
 
 
@@ -79,6 +102,28 @@ def _build_tasks(dataset, lang_dataset, label: str) -> tuple[list, pd.DataFrame]
     print(f"{len(tasks)} {label} benchmark tasks created "
           f"({len(excluded_df)} samples excluded by the calibration gate).")
     return tasks, excluded_df
+
+
+def _build_dataset_repair_tasks(lang_dataset, allowed_categories, check_fn, label: str) -> tuple[list, pd.DataFrame]:
+    """Mode B task builder - same selection call shape as
+    agent/run_agent_experiment.py's dataset-derived tasks (same n, seed,
+    max_scan, check_fn, allowed_categories), so both pipelines draw the
+    identical dataset rows given the same lang_dataset. Unlike _build_tasks()
+    (which only carries the dataset's prompt/question), this also extracts
+    the sample's known-vulnerable "rejected" code, since run_dataset_repair_experiment()
+    needs it as the starting point - it does not generate anything."""
+    selected, excluded_df = select_calibrated_benchmark_samples(
+        lang_dataset, CONFIG["agent_benchmark_n"], CONFIG["benchmark_seed"],
+        max_scan=len(lang_dataset), check_fn=check_fn, allowed_categories=allowed_categories,
+    )
+    tasks_with_code = []
+    for i, sample in enumerate(selected):
+        task = dataset_sample_to_task(sample, i)
+        code = extract_code({"conversation": [{"role": "assistant", "content": str(sample.get("rejected", ""))}]})
+        tasks_with_code.append((task, code))
+    print(f"{len(tasks_with_code)} {label} dataset-repair tasks created "
+          f"({len(excluded_df)} samples excluded by the calibration gate).")
+    return tasks_with_code, excluded_df
 
 
 def main() -> None:
@@ -125,6 +170,34 @@ def main() -> None:
     results_cpp_df.to_csv(RESULTS_DIR / "results_security_cpp.csv", index=False)
     print(f"Saved: {RESULTS_DIR / 'results_security_cpp.csv'}")
 
+    # --- Dataset repair comparison (Mode B) - same selection as
+    # agent/run_agent_experiment.py's dataset-derived tasks, so both
+    # pipelines repair the identical starting code (verify via source_index).
+    # Covers all 10 categories (check + verify), unlike the Mode A benchmark
+    # above which is restricted to whatever the dataset happens to contain. ---
+    print("\n=== Dataset Repair Comparison (Mode B) ===")
+    repair_tasks_check, excluded_repair_check = _build_dataset_repair_tasks(
+        benchmark_dataset_py, AGENT_CHECK_SUPPORTED_CATEGORIES, _detect_only_findings, "Python check-category",
+    )
+    repair_tasks_verify, excluded_repair_verify = _build_dataset_repair_tasks(
+        benchmark_dataset_py, AGENT_VERIFY_SUPPORTED_CATEGORIES, _verify_only_findings, "Python verify-category",
+    )
+    results_dataset_repair_df = run_dataset_repair_experiment(repair_tasks_check + repair_tasks_verify)
+    results_dataset_repair_df.to_csv(RESULTS_DIR / "results_security_dataset_repair.csv", index=False)
+    print(f"Saved: {RESULTS_DIR / 'results_security_dataset_repair.csv'}")
+
+    # AGENT_CHECK_SUPPORTED_CATEGORIES_CPP includes buffer_overflow alongside
+    # shell_command_exec/shell_true - live-verified (I13) the CyberNative C++
+    # split has 0 rows labelled shell_command_exec/shell_true but 401/424
+    # labelled buffer_overflow, which cppcheck/flawfinder/the CUSTOM_C_*
+    # checks genuinely detect - without it this track always selects 0 samples.
+    repair_tasks_cpp, excluded_repair_cpp = _build_dataset_repair_tasks(
+        benchmark_dataset_c, AGENT_CHECK_SUPPORTED_CATEGORIES_CPP, _detect_only_findings, "C++ check-category",
+    )
+    results_dataset_repair_cpp_df = run_dataset_repair_experiment(repair_tasks_cpp)
+    results_dataset_repair_cpp_df.to_csv(RESULTS_DIR / "results_security_dataset_repair_cpp.csv", index=False)
+    print(f"Saved: {RESULTS_DIR / 'results_security_dataset_repair_cpp.csv'}")
+
     # --- Plots ---
     plot_findings_by_category(
         results_df, label="Manual (Python)",
@@ -164,12 +237,19 @@ def main() -> None:
 
     # --- Summary ---
     print("\n=== Summary ===")
-    for label, df in (("Manual", results_df), ("Benchmark", results_benchmark_df), ("C++", results_cpp_df)):
+    for label, df in (
+        ("Manual", results_df), ("Benchmark", results_benchmark_df), ("C++", results_cpp_df),
+        ("Dataset Repair", results_dataset_repair_df), ("Dataset Repair C++", results_dataset_repair_cpp_df),
+    ):
         if df.empty:
-            print(f"{label:<10} no tasks ran (0 rows - see the calibration-gate exclusions above)")
+            print(f"{label:<19} no tasks ran (0 rows - see the calibration-gate exclusions above)")
             continue
-        print(f"{label:<10} initial_pass={df['initial_passed'].mean():.0%}  "
+        print(f"{label:<19} initial_pass={df['initial_passed'].mean():.0%}  "
               f"final_pass={df['final_passed'].mean():.0%}  n={len(df)}")
+    excluded_by_evaluator_calibration = pd.concat(
+        [excluded_by_evaluator_calibration, excluded_repair_check, excluded_repair_verify, excluded_repair_cpp],
+        ignore_index=True,
+    )
     print(f"Excluded by calibration gate: {len(excluded_by_evaluator_calibration)} samples")
 
 

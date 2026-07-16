@@ -1,10 +1,19 @@
 """
 Security evaluation axis: runs the ReAct-style tool-calling agent
-(run_tool_calling_experiment()) against AGENT_ALL_TASKS (all 10 vulnerability
-categories from SECURITY_TASKS, split by which tool can detect them -
-AGENT_CHECK_TASKS for the 6 Custom-Check-detectable categories,
-AGENT_VERIFY_TASKS for the 4 Bandit/Semgrep-only categories) and compares it
-with the existing iterative generate -> check -> repair loop's results.
+(run_tool_calling_experiment()) in two modes and compares it with the
+existing iterative generate -> check -> repair loop's results.
+
+Mode A (manual_generation_comparison): AGENT_ALL_TASKS - all 12 hand-written
+tasks from SECURITY_TASKS (10 Python + 2 C++), split by which tool can
+detect them (AGENT_CHECK_TASKS/AGENT_VERIFY_TASKS). Both pipelines generate
+their own code from the same prompt; final code judged by verify_security().
+
+Mode B (dataset_repair_comparison): dataset-derived tasks built from the
+CyberNative dataset's already-vulnerable ("rejected") code, covering all 10
+categories (not just the 6 check-detectable ones - see
+dataset_sample_to_agent_task()), plus a separate C++ track for the 2
+categories with real C/C++ detection tooling. Written to
+results_security_agent_benchmark.csv / results_security_agent_cpp.csv.
 
 Requires a DIFFERENT server configuration than
 iterative/run_all_experiments.py: the server must be started with both
@@ -23,10 +32,13 @@ Then, in a second terminal:
     python security_eval/agent/run_agent_experiment.py
 
 Reads the iterative loop's results from security_eval/iterative/results/
-results_security.csv (written by a prior iterative/run_all_experiments.py run
+(results_security.csv for Mode A, results_security_dataset_repair(_cpp).csv
+for Mode B - all written by a prior iterative/run_all_experiments.py run
 against a server WITHOUT --tools) for the comparison. Writes
-security_eval/agent/results/results_security_agent.csv and
-security_eval/agent/plots/security_agent_comparison_plot.png.
+results_security_agent.csv, results_security_agent_benchmark.csv,
+results_security_agent_cpp.csv into security_eval/agent/results/, and
+agent_manual_comparison_plot.png, agent_dataset_repair_comparison_plot.png,
+agent_dataset_repair_comparison_cpp_plot.png into security_eval/agent/plots/.
 """
 from __future__ import annotations
 
@@ -35,34 +47,49 @@ from pathlib import Path
 
 THIS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = THIS_DIR.parent.parent
-RESULTS_DIR = THIS_DIR / "results"
-PLOTS_DIR = THIS_DIR / "plots"
-ITERATIVE_RESULTS_DIR = THIS_DIR.parent / "iterative" / "results"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 import pandas as pd  # noqa: E402
 
+from security_eval.paths import scoped_dir  # noqa: E402
+
+# scoped_dir() nests these under $SECURITY_RUN_TAG if set, so different
+# models' runs (e.g. security.sh on Kaggle, once per model) don't overwrite
+# each other - unset (the default) keeps the plain results/plots dirs.
+# ITERATIVE_RESULTS_DIR gets the SAME tag, so the Mode A/B comparison plots
+# automatically read the iterative results from THIS model's run, not
+# whatever happens to be sitting in the untagged folder.
+RESULTS_DIR = scoped_dir(THIS_DIR / "results")
+PLOTS_DIR = scoped_dir(THIS_DIR / "plots")
+ITERATIVE_RESULTS_DIR = scoped_dir(THIS_DIR.parent / "iterative" / "results")
+
 from security_eval import (  # noqa: E402
+    AGENT_ALL_TASKS,
     AGENT_CHECK_SUPPORTED_CATEGORIES,
-    AGENT_CHECK_TASKS,
-    AGENT_VERIFY_TASKS,
+    AGENT_CHECK_SUPPORTED_CATEGORIES_CPP,
+    AGENT_VERIFY_SUPPORTED_CATEGORIES,
     CONFIG,
-    _custom_check_only_findings,
-    dataset_sample_to_agent_check_task,
+    _detect_only_findings,
+    _verify_only_findings,
+    dataset_sample_to_agent_task,
     load_benchmark_dataset,
     run_tool_calling_experiment,
     select_calibrated_benchmark_samples,
     wait_until_server_ready,
 )
-from security_eval.client import SERVER_MODEL_IDS  # noqa: E402
-from security_eval.plotting import plot_agent_comparison  # noqa: E402
+from security_eval.client import SERVER_MAX_TOOL_ITERATIONS, SERVER_MODEL_IDS  # noqa: E402
+from security_eval.plotting import (  # noqa: E402
+    plot_agent_dataset_repair_comparison,
+    plot_agent_manual_comparison,
+)
 
-# All 10 hand-written agent tasks: check_security tasks for the 6
-# Custom-Checks-detectable categories + verify_security_fix tasks for the 4
+# AGENT_ALL_TASKS (security_eval/agent/tasks.py): all 10 hand-written agent
+# tasks, in the same order as SECURITY_TASKS - check_security tasks for the 6
+# Custom-Checks-detectable categories, verify_security_fix tasks for the 4
 # Bandit/Semgrep-only categories. Matches SECURITY_TASKS's full 10-category
-# coverage for a fair apples-to-apples comparison with the iterative loop.
-AGENT_ALL_TASKS = AGENT_CHECK_TASKS + AGENT_VERIFY_TASKS
+# coverage (same order) for a fair apples-to-apples comparison with the
+# iterative loop.
 
 
 def _warn_if_model_mismatch(iterative_df: pd.DataFrame, strict: bool = False) -> None:
@@ -91,53 +118,170 @@ def _warn_if_model_mismatch(iterative_df: pd.DataFrame, strict: bool = False) ->
               "against the same model for a fair comparison.")
 
 
+def _read_results_csv(path: Path) -> pd.DataFrame:
+    """pd.read_csv(), but tolerant of a CSV written from a genuinely empty
+    result set (0 eligible tasks -> pd.DataFrame([]) has 0 rows AND 0
+    columns -> to_csv() writes a file with no header line at all -> plain
+    pd.read_csv() raises EmptyDataError instead of returning an empty
+    frame). Returns pd.DataFrame() (also empty, but readable/inspectable)
+    in that case instead of crashing the whole run."""
+    import pandas as pd
+
+    try:
+        return pd.read_csv(path)
+    except pd.errors.EmptyDataError:
+        return pd.DataFrame()
+
+
+def _warn_if_tool_budget_mismatch() -> None:
+    """The repair-attempt budget must roughly match between pipelines for a
+    fair comparison: iterative's CONFIG["max_repair_attempts"] vs. this
+    server's actual --max-tool-iterations (read from /health by
+    wait_until_server_ready(), see security_eval/client.py's
+    SERVER_MAX_TOOL_ITERATIONS). Previously this was only enforced by the
+    module docstring telling whoever starts the server to pass a matching
+    --max-tool-iterations value by hand - nothing verified it actually
+    happened, so CONFIG changes could silently drift out of sync with
+    whatever the server was started with."""
+    server_budget = SERVER_MAX_TOOL_ITERATIONS.get(CONFIG["server_url"])
+    iterative_budget = CONFIG["max_repair_attempts"]
+    if server_budget is not None and server_budget != iterative_budget:
+        print(
+            f"\nWARNING: this server's --max-tool-iterations={server_budget} does not "
+            f"match CONFIG['max_repair_attempts']={iterative_budget} - the tool-call "
+            "budget comparison between pipelines would not be apples to apples. "
+            "Restart the server with --max-tool-iterations "
+            f"{iterative_budget} for a fair comparison."
+        )
+
+
 def main() -> None:
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     PLOTS_DIR.mkdir(parents=True, exist_ok=True)
 
     wait_until_server_ready()
+    _warn_if_tool_budget_mismatch()
 
     print("\n=== Tool-Calling Agent (all 10 categories) ===")
     agent_df = run_tool_calling_experiment(AGENT_ALL_TASKS)
     agent_df.to_csv(RESULTS_DIR / "results_security_agent.csv", index=False)
     print(f"Saved: {RESULTS_DIR / 'results_security_agent.csv'}")
 
-    # --- Dataset-derived agent tasks: same 6 categories AGENT_CHECK_TASKS
-    # covers, filtered by the Custom-Checks-only calibration gate so
-    # check_security's "clean" verdicts are meaningful here. ---
+    # --- Dataset-derived agent tasks (Mode B): unlike the old version, this
+    # now covers ALL 10 categories (not just the 6 check-detectable ones) -
+    # two separate selections, each gated by the eligibility check that
+    # matches the tool dataset_sample_to_agent_task() will actually route
+    # that category to (detect-only for check categories, verify-only for
+    # verify categories), then combined. Mirrors iterative/run_all_experiments.py's
+    # benchmark_n-per-condition pattern rather than splitting one n in half. ---
     print("\n=== Tool-Calling Agent (dataset-derived tasks) ===")
     benchmark_dataset = load_benchmark_dataset()
     benchmark_dataset_py = benchmark_dataset.filter(lambda x: x["lang"] == "python")
-    selected, excluded_df = select_calibrated_benchmark_samples(
+
+    selected_check, excluded_check = select_calibrated_benchmark_samples(
         benchmark_dataset_py, CONFIG["agent_benchmark_n"], CONFIG["benchmark_seed"],
         max_scan=len(benchmark_dataset_py),
-        check_fn=_custom_check_only_findings,
+        check_fn=_detect_only_findings,
         allowed_categories=AGENT_CHECK_SUPPORTED_CATEGORIES,
     )
-    agent_benchmark_tasks = [dataset_sample_to_agent_check_task(sample, i) for i, sample in enumerate(selected)]
+    selected_verify, excluded_verify = select_calibrated_benchmark_samples(
+        benchmark_dataset_py, CONFIG["agent_benchmark_n"], CONFIG["benchmark_seed"],
+        max_scan=len(benchmark_dataset_py),
+        check_fn=_verify_only_findings,
+        allowed_categories=AGENT_VERIFY_SUPPORTED_CATEGORIES,
+    )
+    selected = selected_check + selected_verify
+    excluded_df = pd.concat([excluded_check, excluded_verify], ignore_index=True)
+    agent_benchmark_tasks = [dataset_sample_to_agent_task(sample, i) for i, sample in enumerate(selected)]
     print(f"{len(agent_benchmark_tasks)} dataset-derived agent tasks created "
-          f"({len(excluded_df)} samples excluded by the calibration gate).")
+          f"({len(selected_check)} check + {len(selected_verify)} verify, "
+          f"{len(excluded_df)} samples excluded by the calibration gate).")
 
     agent_benchmark_df = run_tool_calling_experiment(agent_benchmark_tasks)
     agent_benchmark_df.to_csv(RESULTS_DIR / "results_security_agent_benchmark.csv", index=False)
     print(f"Saved: {RESULTS_DIR / 'results_security_agent_benchmark.csv'}")
+
+    # --- C++ dataset-derived agent tasks: only the 2 categories with real
+    # C/C++ detection tooling - AGENT_CHECK_SUPPORTED_CATEGORIES_CPP includes
+    # buffer_overflow alongside shell_command_exec/shell_true: live-verified
+    # (I13) the CyberNative C++ split has 0 rows labelled shell_command_exec/
+    # shell_true but 401/424 labelled buffer_overflow, which cppcheck/
+    # flawfinder/the CUSTOM_C_* checks genuinely detect - without it this
+    # track always selects 0 samples. Mirrors
+    # iterative/run_all_experiments.py's benchmark_dataset_c track. ---
+    print("\n=== Tool-Calling Agent (C++ dataset-derived tasks) ===")
+    benchmark_dataset_c = benchmark_dataset.filter(lambda x: x["lang"] == "c++")
+    selected_cpp, excluded_cpp = select_calibrated_benchmark_samples(
+        benchmark_dataset_c, CONFIG["agent_benchmark_n"], CONFIG["benchmark_seed"],
+        max_scan=len(benchmark_dataset_c),
+        check_fn=_detect_only_findings,
+        allowed_categories=AGENT_CHECK_SUPPORTED_CATEGORIES_CPP,
+    )
+    agent_cpp_tasks = [dataset_sample_to_agent_task(sample, i) for i, sample in enumerate(selected_cpp)]
+    print(f"{len(agent_cpp_tasks)} C++ dataset-derived agent tasks created "
+          f"({len(excluded_cpp)} samples excluded by the calibration gate).")
+
+    agent_cpp_df = run_tool_calling_experiment(agent_cpp_tasks)
+    agent_cpp_df.to_csv(RESULTS_DIR / "results_security_agent_cpp.csv", index=False)
+    print(f"Saved: {RESULTS_DIR / 'results_security_agent_cpp.csv'}")
 
     iterative_path = ITERATIVE_RESULTS_DIR / "results_security.csv"
     if not iterative_path.exists():
         print(
             f"\nNo {iterative_path} found - run iterative/run_all_experiments.py "
             "against a server WITHOUT --tools first to get the iterative-loop "
-            "side of the comparison. Skipping the comparison plot."
+            "side of the comparison. Skipping the comparison plots."
         )
         return
 
-    iterative_df = pd.read_csv(iterative_path)
+    iterative_df = _read_results_csv(iterative_path)
     _warn_if_model_mismatch(iterative_df, strict=True)
-    plot_agent_comparison(
-        iterative_df, agent_df, agent_benchmark_df,
-        save_path=str(PLOTS_DIR / "security_agent_comparison_plot.png"),
+    plot_agent_manual_comparison(
+        iterative_df, agent_df,
+        save_path=str(PLOTS_DIR / "agent_manual_comparison_plot.png"),
     )
-    print(f"Saved: {PLOTS_DIR / 'security_agent_comparison_plot.png'}")
+    print(f"Saved: {PLOTS_DIR / 'agent_manual_comparison_plot.png'}")
+
+    # --- Mode B plot: only meaningful once iterative/run_all_experiments.py's
+    # run_dataset_repair_experiment() output exists (I10) - that's the
+    # sample-matched counterpart to this script's agent_benchmark_df/agent_cpp_df. ---
+    iterative_repair_path = ITERATIVE_RESULTS_DIR / "results_security_dataset_repair.csv"
+    iterative_repair_cpp_path = ITERATIVE_RESULTS_DIR / "results_security_dataset_repair_cpp.csv"
+    if iterative_repair_path.exists():
+        iterative_repair_df = _read_results_csv(iterative_repair_path)
+        _warn_if_model_mismatch(iterative_repair_df, strict=True)
+        plot_agent_dataset_repair_comparison(
+            iterative_repair_df, agent_benchmark_df,
+            save_path=str(PLOTS_DIR / "agent_dataset_repair_comparison_plot.png"),
+        )
+        print(f"Saved: {PLOTS_DIR / 'agent_dataset_repair_comparison_plot.png'}")
+    else:
+        print(
+            f"\nNo {iterative_repair_path} found - run "
+            "iterative/run_all_experiments.py first to get the iterative-loop "
+            "side of the Mode B comparison. Skipping that plot."
+        )
+
+    # C++ Mode B: both sides can legitimately be empty - the CyberNative
+    # dataset's C++ split has 0 samples labelled shell_command_exec/shell_true
+    # (401 of 424 are labelled buffer_overflow instead, see
+    # security/improvement_tickets_phase20.md's H-note on I7/I8) - a 0%-bar
+    # plot from 0 samples would misrepresent "no data" as "always fails", so
+    # skip drawing it rather than produce a misleading chart.
+    if iterative_repair_cpp_path.exists():
+        iterative_repair_cpp_df = _read_results_csv(iterative_repair_cpp_path)
+        if iterative_repair_cpp_df.empty or agent_cpp_df.empty:
+            print(
+                "\nC++ dataset-repair comparison has 0 samples on at least one "
+                "side (iterative or agent) - skipping agent_dataset_repair_comparison_cpp_plot.png "
+                "rather than draw a misleading 0%-of-0 chart."
+            )
+        else:
+            plot_agent_dataset_repair_comparison(
+                iterative_repair_cpp_df, agent_cpp_df,
+                save_path=str(PLOTS_DIR / "agent_dataset_repair_comparison_cpp_plot.png"),
+            )
+            print(f"Saved: {PLOTS_DIR / 'agent_dataset_repair_comparison_cpp_plot.png'}")
 
     print("\n=== Summary ===")
     print(f"Iterative repair loop:  pass_rate={iterative_df['final_passed'].mean():.0%}  "
@@ -149,6 +293,9 @@ def main() -> None:
     if not agent_benchmark_df.empty:
         print(f"  ...dataset-derived:  pass_rate={agent_benchmark_df['final_passed'].mean():.0%}  "
               f"n={len(agent_benchmark_df)}")
+    if not agent_cpp_df.empty:
+        print(f"  ...C++ dataset-derived:  pass_rate={agent_cpp_df['final_passed'].mean():.0%}  "
+              f"n={len(agent_cpp_df)}")
 
 
 if __name__ == "__main__":

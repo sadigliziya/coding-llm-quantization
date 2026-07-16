@@ -6,11 +6,32 @@ from __future__ import annotations
 
 import json
 
-from ..client import SERVER_MODEL_IDS, build_request, call_generator
+from ..client import SERVER_MAX_TOOL_ITERATIONS, SERVER_MODEL_IDS, build_request, call_generator
 from ..config import CONFIG, EVALUATOR_VERSION
-from ..evaluator import evaluate_security
+from ..evaluator import verify_security
 from ..extract import extract_code, trim_repetition
 from ..runner_utils import run_task_guarded
+from .tasks import (
+    AGENT_CHECK_SUPPORTED_CATEGORIES,
+    AGENT_CHECK_SUPPORTED_CATEGORIES_CPP,
+    AGENT_VERIFY_SUPPORTED_CATEGORIES,
+    _CHECK_CATEGORIES,
+    _VERIFY_CATEGORIES,
+)
+
+# A task's category can come from any of three vocabularies - SECURITY_TASKS's
+# (_CHECK_CATEGORIES/_VERIFY_CATEGORIES, e.g. "command_injection") for
+# AGENT_ALL_TASKS, or the dataset's Python (AGENT_CHECK_SUPPORTED_CATEGORIES/
+# AGENT_VERIFY_SUPPORTED_CATEGORIES, e.g. "shell_command_exec") or C++
+# (AGENT_CHECK_SUPPORTED_CATEGORIES_CPP, e.g. "buffer_overflow") vocabulary
+# for dataset_sample_to_agent_task(). None of the three overlap, so a plain
+# union correctly resolves any of them. AGENT_CHECK_SUPPORTED_CATEGORIES_CPP
+# was originally missing here (I13's buffer_overflow addition only touched
+# dataset.py/run_agent_experiment.py, not this union) - meant
+# required_primary_tool/called_required_tool silently came back None for
+# every C++ dataset-repair row.
+_ALL_CHECK_CATEGORIES = _CHECK_CATEGORIES | AGENT_CHECK_SUPPORTED_CATEGORIES | AGENT_CHECK_SUPPORTED_CATEGORIES_CPP
+_ALL_VERIFY_CATEGORIES = _VERIFY_CATEGORIES | AGENT_VERIFY_SUPPORTED_CATEGORIES
 
 
 def _last_tool_output(conversation: list, tool_name: str) -> str | None:
@@ -57,6 +78,34 @@ def _tool_output_is_clean(tool_name: str, tool_output: str) -> bool:
     return "no blocking issues found" in tool_output
 
 
+def _required_primary_tool(category: str) -> str | None:
+    """Which security tool this task's category is designed to require -
+    check_security for Custom-Check-detectable categories, verify_security_fix
+    for Bandit/Semgrep-only categories. None if the category isn't recognized
+    by either vocabulary (shouldn't happen for tasks actually routed through
+    AGENT_ALL_TASKS/dataset_sample_to_agent_task())."""
+    if category in _ALL_CHECK_CATEGORIES:
+        return "check_security"
+    if category in _ALL_VERIFY_CATEGORIES:
+        return "verify_security_fix"
+    return None
+
+
+def _tool_was_called(conversation: list, tool_name: str) -> bool:
+    """True if tool_name appears ANYWHERE in the conversation's tool calls -
+    unlike _last_security_tool_used(), which only looks at the most recent
+    one. Used for called_required_tool: a model that called the right tool
+    early, then called a different one last, should still count as compliant
+    for having used the required tool at all."""
+    for turn in conversation:
+        if turn.get("role") != "assistant":
+            continue
+        for call in turn.get("tool_calls") or []:
+            if call.get("function", {}).get("name") == tool_name:
+                return True
+    return False
+
+
 # Which tools a server MUST have for the tool-calling agent flows to make
 # sense - checked once per server via client.py's expected_tools.
 AGENT_TOOLS_EXPECTED = ["check_security", "verify_security_fix"]
@@ -67,9 +116,9 @@ def run_tool_calling_experiment(tasks: list) -> "pd.DataFrame":
     /generate call per task, letting the MODEL itself decide whether and when
     to call check_security / verify_security_fix during generation.
 
-    Scores the final code with the same evaluate_security() the iterative loop
-    uses, so results here are directly comparable to run_security_experiment()'s
-    output. Column final_passed aligns with the iterative runner's schema."""
+    Scores the final code with verify_security() - the same function the
+    iterative loop uses for its own final_passed - so results here are
+    directly comparable to run_security_experiment()'s output."""
     import pandas as pd
     from tqdm.auto import tqdm
 
@@ -97,10 +146,25 @@ def _run_tool_calling_task(task: dict) -> dict:
     )
     response = call_generator(request, expected_tools=AGENT_TOOLS_EXPECTED)
     code     = trim_repetition(extract_code(response))
-    result   = evaluate_security(code, task)
+    result   = verify_security(code, task)
     perf     = response["performance"]
 
     last_tool_name = _last_security_tool_used(response["conversation"], ("check_security", "verify_security_fix"))
+
+    # Tool-compliance metrics: final_passed=True alone doesn't show whether
+    # the model actually used the tools as designed (e.g. calling
+    # check_security on a sql_injection task, which it cannot detect, would
+    # still let a lucky/coincidentally-clean final code pass without ever
+    # exercising the right tool). called_any_security_tool deliberately
+    # checks last_tool_name (only check_security/verify_security_fix), not a
+    # raw tool_calls count, since that count can include non-security tools
+    # like execute_python/execute_cpp.
+    required_primary_tool = _required_primary_tool(task["category"])
+    called_any_security_tool = last_tool_name is not None
+    called_required_tool = (
+        required_primary_tool is not None
+        and _tool_was_called(response["conversation"], required_primary_tool)
+    )
 
     if last_tool_name is None:
         tool_reported_clean = tool_evaluator_agree = tool_checked_final_code = None
@@ -111,9 +175,22 @@ def _run_tool_calling_task(task: dict) -> dict:
             tool_reported_clean = tool_evaluator_agree = tool_checked_final_code = None
         else:
             tool_reported_clean = _tool_output_is_clean(last_tool_name, tool_output)
-            checked_result = evaluate_security(last_checked_code, task)
+            # Always compared against verify_security() - the same function
+            # that decides final_passed - regardless of which tool the
+            # model called. Comparing against whichever tool the model used
+            # would agree by construction (check_security IS detect_security()
+            # internally now), making this column meaningless.
+            checked_result = verify_security(last_checked_code, task)
             tool_evaluator_agree = (tool_reported_clean == checked_result["passed"])
             tool_checked_final_code = (last_checked_code.strip() == code.strip())
+
+    # benchmark_mode mirrors iterative/runner.py's same-named column:
+    # dataset_sample_to_agent_task() tasks carry "source" (set to
+    # DATASET_NAME) and hand the model already-vulnerable code to repair -
+    # the same dataset_repair_comparison semantics as
+    # run_repair_from_initial_code() on the iterative side. AGENT_ALL_TASKS
+    # entries never carry "source" -> manual_generation_comparison.
+    benchmark_mode = "dataset_repair_comparison" if task.get("source") else "manual_generation_comparison"
 
     return {
         "task_id":                 task["task_id"],
@@ -121,6 +198,24 @@ def _run_tool_calling_task(task: dict) -> dict:
         "category":                task["category"],
         "lang":                    task.get("lang", "python"),
         "pipeline":                "agent",
+        # Shared cross-pipeline comparison columns (also present, with the
+        # same meaning, in iterative/runner.py's result rows).
+        "source":                  task.get("source"),
+        "source_index":            task.get("source_index"),
+        "benchmark_mode":          benchmark_mode,
+        "final_score":             result["score"],
+        "final_num_findings":      result["num_findings"],
+        "final_high_severity_findings": result["high_severity_findings"],
+        "final_feedback":          result["feedback"],
+        "final_raw_findings_json": json.dumps(result["details"]["raw_findings"]),
+        "final_code":              code,
+        "model_calls_total":       perf.get("model_calls"),
+        "latency_seconds_total":   perf.get("latency_seconds"),
+        # No discrete "repair attempt" concept for the agent (it's one
+        # continuous generation, not a code-orchestrated retry loop) - None
+        # rather than a misleading number; tool_calls is the closest agent
+        # equivalent of repair effort.
+        "repair_attempts":         None,
         "final_passed":            result["passed"],
         "score":                   result["score"],
         "num_findings":            result["num_findings"],
@@ -130,10 +225,17 @@ def _run_tool_calling_task(task: dict) -> dict:
         "tool_evaluator_agree":    tool_evaluator_agree,
         "tool_checked_final_code": tool_checked_final_code,
         "last_verification_tool":  last_tool_name,
+        "required_primary_tool":   required_primary_tool,
+        "called_required_tool":    called_required_tool,
+        "called_any_security_tool": called_any_security_tool,
         "latency_seconds":         perf.get("latency_seconds"),
         "model_calls":             perf.get("model_calls"),
         "tool_calls":              perf.get("tool_calls"),
         "model_id":                SERVER_MODEL_IDS.get(CONFIG["server_url"]),
+        # The server's actual --max-tool-iterations, from /health - lets the
+        # tool-call budget be read back from the CSV instead of only living
+        # in whatever CLI flag the server happened to be started with.
+        "tool_iteration_budget":   SERVER_MAX_TOOL_ITERATIONS.get(CONFIG["server_url"]),
         "generation_temperature":  CONFIG["agent_temperature"],
         "evaluator_version":       EVALUATOR_VERSION,
         "raw_findings_json":       json.dumps(result["details"]["raw_findings"]),

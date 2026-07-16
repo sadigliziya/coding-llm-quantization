@@ -23,6 +23,11 @@ class ServerUnreachableError(RuntimeError):
 # second, different model).
 SERVER_MODEL_IDS: dict[str, str | None] = {}
 
+# max_tool_iterations per server, from /health - lets a caller verify its
+# own repair/tool-call budget assumption actually matches what the server
+# was started with (see security/improvement_tickets_phase20.md's I12).
+SERVER_MAX_TOOL_ITERATIONS: dict[str, int | None] = {}
+
 # Caches which (server URL, expected tools) combos already passed the
 # --tools check, so each combo is verified only once. Keyed on both, not
 # just server_url, so calling the same URL with a different expected tool
@@ -133,6 +138,7 @@ def wait_until_server_ready(timeout_s: float = 300.0, server_url: str = None) ->
             health = {"status": "starting"}
         if health.get("status") == "ready":
             SERVER_MODEL_IDS[server_url or CONFIG["server_url"]] = health.get("model_id")
+            SERVER_MAX_TOOL_ITERATIONS[server_url or CONFIG["server_url"]] = health.get("max_tool_iterations")
             print(f"\nServer ready: {health.get('model_id')}")
             return
         print(".", end="", flush=True)
