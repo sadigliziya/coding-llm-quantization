@@ -43,7 +43,12 @@ sit at the project root.
   **offline bundled sample** fallback in `accuracy_eval/data/` so it runs anywhere with
   no network and no `datasets` install). Datasets are registered in `LOADERS`; `load_all`
   iterates it, so adding a benchmark is one entry.
-- `accuracy_eval/prompts.py`      — versioned instruction-style prompt builder
+- `accuracy_eval/prompts.py`      — versioned instruction-style prompt builder.
+  Two shapes, picked from the Problem rather than its dataset name: HumanEval
+  ships a signature to complete, MBPP ships only prose plus one required function
+  name, which the prompt must carry via `prompt_tests` or every MBPP sample
+  grades as `no_code`.
+- `accuracy_eval/client.py`       — `LiveInferenceServer`, the HTTP client for a real server
 - `accuracy_eval/extract.py`      — robust code extraction (markdown fences, entry-point check)
 - `accuracy_eval/sandbox.py`      — subprocess sandbox with timeout
 - `accuracy_eval/grader.py`       — pass/fail with an error taxonomy
@@ -59,6 +64,61 @@ sit at the project root.
 python run_demo.py                       # end-to-end demo (mock, no live model)
 python -m unittest discover -s tests -v  # test suite
 ```
+
+Both are offline and take seconds: they pin `ACCURACY_DATASET_SOURCE=offline`
+(see below) and use the bundled 14-problem sample.
+
+## Run it against a real model (Kaggle / Colab)
+
+`accuracy.sh`, at the repo root, is the counterpart of `security.sh` — one
+command per model, which is how the four notebooks are organized. It installs
+deps, starts the inference server, waits for `/health`, evaluates, plots, and
+always stops the server:
+
+```bash
+DATASETS=humaneval LIMIT=2 bash accuracy.sh <model>   # ~2 min smoke test first
+bash accuracy.sh /kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1
+```
+
+It starts the server **without `--tools`**: the evaluator grades plain
+single-turn generation, and an agent loop would add tool-call turns the
+extractor would have to read past.
+
+Results and plots go to `/kaggle/working/accuracy/$RUN_TAG/` — outside the cloned
+repo, because on Kaggle only `/kaggle/working` survives the session — namespaced
+per run so the four notebooks don't overwrite each other. `$RUN_TAG` also becomes
+the `config_id` on every result row, i.e. the plot legend. Once the four runs are
+downloaded, one command draws the comparison:
+
+```bash
+python plot_results.py */results_live.jsonl --outdir plots_comparison
+```
+
+Knobs: `RUN_TAG`, `ACCURACY_OUT_DIR`, `DATASETS`, `LIMIT`, `MAX_TOKENS`,
+`TIMEOUT`, `ACCURACY_DATASET_SOURCE` — all documented in `accuracy.sh`'s header.
+
+### Scale
+
+The full set is **963 problems** (164 HumanEval + 257 MBPP + 164 HumanEval+ +
+378 MBPP+), sequential, one request each. Budget hours per model, and note that
+free Kaggle/Colab sessions get preempted — `MAX_TOKENS` is the main runtime
+lever, and result rows are streamed to the JSONL as they are graded, so a killed
+session still leaves everything graded so far.
+
+## Where datasets come from
+
+`$ACCURACY_DATASET_SOURCE` picks the policy:
+
+| value | behaviour |
+|---|---|
+| `auto` (default) | try the HF hub, fall back to the bundled sample. Local dev. |
+| `strict` | require the hub; raise rather than fall back. What `accuracy.sh` sets. |
+| `offline` | skip the hub; use the bundled sample. Hermetic tests. |
+
+`strict` exists because the fallback is a trap for a real run: the bundled
+samples are 3-4 problems each, so a Kaggle notebook **with internet disabled**
+would otherwise report a pass@1 measured over 14 problems that looks exactly like
+a real result. If `accuracy.sh` fails here, enable internet for the notebook.
 
 Demo output: the mock in **oracle** mode gives `pass@1 = 1.0` (pipeline recognizes
 correct code); **buggy** mode registers `wrong_answer` / `runtime_error`; **empty**
@@ -90,6 +150,21 @@ python plot_results.py results_live.jsonl
 python plot_results.py results_*.jsonl --outdir plots
 ```
 
+## Known ceiling
+
+Grading the *canonical* solutions of all 963 problems scores **pass@1 = 0.9979**,
+not 1.0. Two MBPP+ problems are unreachable for any model:
+
+- `Mbpp/599` — its EvalPlus harness does not finish inside the sandbox budget
+  (still times out at 20s). Raise `TIMEOUT` if you want to chase it.
+- `Mbpp/590` — an upstream EvalPlus float/complex tolerance quirk: the reference
+  solution disagrees with the recorded expected output.
+
+They fail identically for every config, so they cost ~0.2pp of absolute pass@1
+and do not bias the comparison between models. Re-check this ceiling with
+`run_demo.py`'s oracle mode if you change the grader — a canonical solution that
+cannot pass is always an evaluator bug, not a model result.
+
 ## Error taxonomy (the interesting output)
 
 Every sample is logged as one of:
@@ -101,9 +176,12 @@ off-by-one" instead of just reporting a single number.
 
 - **Metric**: temperature-0 greedy **pass@1** as the primary number; pass@k as
   secondary. What sampling budget (n) can the server afford for pass@k?
-- **Test suites**: **EvalPlus** (HumanEval+/MBPP+) loaders are now wired in
-  (`humaneval_plus` / `mbpp_plus`) with offline samples carrying the stronger,
-  edge-case-heavy tests. Still open: routing *grading* to EvalPlus's own
+- **Test suites**: **EvalPlus** (HumanEval+/MBPP+) loaders are wired in
+  (`humaneval_plus` / `mbpp_plus`) and MBPP+ now grades against EvalPlus's own
+  edge-case harness (the row's `test` column), not the three original MBPP
+  asserts — until that was fixed, MBPP+ was a byte-identical copy of MBPP's weak
+  tests on all 224 shared problems, so the MBPP -> MBPP+ comparison could only
+  ever come out flat. Still open: routing *grading* to EvalPlus's own
   battle-tested sandbox for running untrusted model code — grading is already a
   pluggable seam for this.
 - **Other language**: use **MultiPL-E** (transpiles the same problems to ~18

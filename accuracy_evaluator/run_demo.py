@@ -6,10 +6,21 @@ the MockInferenceServer in three modes to prove:
   - empty  -> failures registered as no_code
 
 Run:  python run_demo.py
+
+Pinned to the bundled offline sample datasets (14 problems), which is what this
+demo has always been about: proving the taxonomy end-to-end with no network and
+no model, in seconds. Without the pin it silently becomes a ~963-problem,
+multi-minute run the moment `datasets` happens to be installed. Set
+ACCURACY_DATASET_SOURCE explicitly to override; the real benchmark run is
+run_demo_live.py / accuracy.sh.
 """
-from accuracy_eval.datasets_loader import load_all
-from accuracy_eval.mock_server import MockInferenceServer
-from accuracy_eval.runner import evaluate
+import os
+
+os.environ.setdefault("ACCURACY_DATASET_SOURCE", "offline")
+
+from accuracy_eval.datasets_loader import load_all  # noqa: E402
+from accuracy_eval.mock_server import MockInferenceServer  # noqa: E402
+from accuracy_eval.runner import evaluate  # noqa: E402
 
 
 def show(title, result):

@@ -10,6 +10,7 @@ the decoupling.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 from dataclasses import dataclass, asdict
 
@@ -32,6 +33,23 @@ class ResultRow:
     prompt_version: str
 
 
+def _with_progress(problems: list[Problem], enabled: bool):
+    """Wrap the problem loop in a tqdm bar when asked, if tqdm is importable.
+
+    A full run is ~963 problems and hours long, so a silent loop is
+    indistinguishable from a hung one. tqdm is a soft dependency: the rest of
+    accuracy_eval imports with no third-party packages and the test suite relies
+    on that, so a missing tqdm degrades to no bar rather than an ImportError.
+    """
+    if not enabled:
+        return problems
+    try:
+        from tqdm import tqdm  # type: ignore
+    except ImportError:
+        return problems
+    return tqdm(problems, desc="grading", unit="problem")
+
+
 def evaluate(
     server: InferenceServer,
     problems: list[Problem],
@@ -40,7 +58,15 @@ def evaluate(
     seed: int = 0,
     out_path: str | None = None,
     ks: tuple[int, ...] = (1,),
+    max_tokens: int = 512,
+    progress: bool = False,
+    timeout: float = 10.0,
 ) -> dict:
+    """`timeout` is the per-sample sandbox budget. It is tunable because MBPP+'s
+    generated harnesses are large (hundreds of KB of cases) and a slow machine
+    can push a correct solution past the default, turning it into a false
+    'timeout' — a grading artifact that varies with the runner's hardware rather
+    than with the model being graded."""
     if n_samples < 1:
         raise ValueError(f"n_samples must be >= 1, got {n_samples}")
 
@@ -48,34 +74,41 @@ def evaluate(
     per_problem: list[tuple[int, int]] = []  # (n, c) for pass@k
     config_id = "unknown"
 
-    for p in problems:
-        prompt = build_prompt(p)
-        c = 0
-        for s in range(n_samples):
-            req = Request(prompt=prompt, generation_params={
-                "temperature": temperature,
-                "seed": seed + s,
-                "max_tokens": 512,
-            })
-            resp = server.generate(req)
-            config_id = resp.config_id
-            raw = last_assistant_message(resp.conversation)
-            code = extract_code(raw)
-            g = grade(code, p)
-            c += int(g.passed)
-            rows.append(ResultRow(
-                config_id=resp.config_id, dataset=p.dataset, task_id=p.task_id,
-                sample_idx=s, passed=g.passed, error_type=g.error_type,
-                detail=g.detail, prompt_version=PROMPT_VERSION,
-            ))
-        per_problem.append((n_samples, c))
+    # Rows are streamed to disk as they are graded, not buffered to the end: a
+    # full run takes hours on a Kaggle/Colab session that can be preempted, and
+    # writing only on completion means a disconnect at hour three loses
+    # everything. Flushed per row so a killed process still leaves valid JSONL.
+    with contextlib.ExitStack() as stack:
+        sink = stack.enter_context(open(out_path, "w", encoding="utf-8")) \
+            if out_path else None
+
+        for p in _with_progress(problems, progress):
+            prompt = build_prompt(p)
+            c = 0
+            for s in range(n_samples):
+                req = Request(prompt=prompt, generation_params={
+                    "temperature": temperature,
+                    "seed": seed + s,
+                    "max_tokens": max_tokens,
+                })
+                resp = server.generate(req)
+                config_id = resp.config_id
+                raw = last_assistant_message(resp.conversation)
+                code = extract_code(raw)
+                g = grade(code, p, timeout=timeout)
+                c += int(g.passed)
+                row = ResultRow(
+                    config_id=resp.config_id, dataset=p.dataset, task_id=p.task_id,
+                    sample_idx=s, passed=g.passed, error_type=g.error_type,
+                    detail=g.detail, prompt_version=PROMPT_VERSION,
+                )
+                rows.append(row)
+                if sink is not None:
+                    sink.write(json.dumps(asdict(row)) + "\n")
+                    sink.flush()
+            per_problem.append((n_samples, c))
 
     metrics = {f"pass@{k}": aggregate_pass_at_k(per_problem, k) for k in ks if k <= n_samples}
-
-    if out_path:
-        with open(out_path, "w", encoding="utf-8") as f:
-            for r in rows:
-                f.write(json.dumps(asdict(r)) + "\n")
 
     return {
         "config_id": config_id,

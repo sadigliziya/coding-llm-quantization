@@ -26,7 +26,12 @@ class ExecResult:
 
 def run_code(source: str, timeout: float = 10.0) -> ExecResult:
     """Write `source` to a temp file, run it, classify the outcome."""
-    with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as f:
+    # encoding is pinned everywhere below rather than left to the platform
+    # default: real benchmark problems (and model output) contain non-ASCII, and
+    # on Windows the default is cp1252, which raises UnicodeEncodeError on write
+    # and would crash the whole run instead of grading the sample.
+    with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False,
+                                     encoding="utf-8") as f:
         f.write(source)
         path = f.name
     try:
@@ -35,6 +40,13 @@ def run_code(source: str, timeout: float = 10.0) -> ExecResult:
             capture_output=True,
             text=True,
             timeout=timeout,
+            encoding="utf-8",
+            # Never let undecodable child output raise: this is untrusted model
+            # code and a mangled traceback should still be gradeable.
+            errors="replace",
+            # Make the child agree about its own stdio encoding, otherwise a
+            # print() of non-ASCII inside the tested code dies on cp1252.
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         )
     except subprocess.TimeoutExpired:
         return ExecResult(False, "timeout", f"exceeded {timeout}s")

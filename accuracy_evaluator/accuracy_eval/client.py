@@ -48,9 +48,16 @@ class LiveInferenceServer:
     """
 
     def __init__(self, base_url: str = "http://127.0.0.1:8000",
-                 request_timeout_s: float = 300.0):
+                 request_timeout_s: float = 300.0,
+                 config_id: str | None = None):
         self.base_url = base_url.rstrip("/")
         self.request_timeout_s = request_timeout_s
+        # An explicit label for the config being graded, used verbatim as the
+        # result rows' config_id. The derived one (see _config_id) is correct but
+        # unreadable for Kaggle inputs, whose model_id is a long filesystem path
+        # — and config_id is what ends up in the plot legends when the runs from
+        # several notebooks are compared. None = derive it from the server.
+        self.config_id_override = config_id
 
     def generate(self, request: Request) -> Response:
         payload = {
@@ -79,7 +86,7 @@ class LiveInferenceServer:
         return Response(
             conversation=data["conversation"],
             performance=data["performance"],
-            config_id=self._config_id(cfg),
+            config_id=self.config_id_override or self._config_id(cfg),
         )
 
     @staticmethod
@@ -107,10 +114,18 @@ class LiveInferenceServer:
     def _config_id(configuration: dict) -> str:
         """Synthesize a config_id from the server's echoed ModelConfig so result
         rows stay attributable to the config that produced them (fp16 / int4 /
-        ...). dtype is the distinguishing axis under the current server config."""
+        ...).
+
+        dtype alone does not separate the configs this study compares: the server
+        auto-detects GPTQ from the model path and reports dtype 'auto' for both
+        int4 and int8, so the bit-width is appended from the echoed
+        `quantization` descriptor ({"bits": 4, "backend": ...}, or None at full
+        precision). Prefer passing an explicit config_id for a readable label.
+        """
         model_id = configuration.get("model_id", "unknown")
         dtype = configuration.get("dtype", "?")
-        return f"{model_id}@{dtype}"
+        bits = (configuration.get("quantization") or {}).get("bits")
+        return f"{model_id}@{dtype}" + (f"@int{bits}" if bits else "")
 
     def wait_until_ready(self, timeout_s: float = 300.0) -> None:
         """Poll /health until the model reports 'ready'. The server loads the

@@ -24,6 +24,13 @@ class Problem:
     entry_point: str        # the function name the tests call
     test_code: str          # runnable test harness; raises on failure
     canonical_solution: str # reference solution (used by the mock + for sanity)
+    # A few example asserts to SHOW the model, when `prompt` alone doesn't say
+    # what to name the function (MBPP-style prose). Deliberately separate from
+    # test_code, which is what the sample is GRADED on: for MBPP+ the graded
+    # harness is ~9KB of generated edge cases with every expected output inlined,
+    # which must never reach the prompt. Empty where `prompt` already carries a
+    # signature (HumanEval-style). See prompts.build_prompt.
+    prompt_tests: str = ""
 
 
 # Request / Response mirror the architecture diagram, plus two fields the diagram

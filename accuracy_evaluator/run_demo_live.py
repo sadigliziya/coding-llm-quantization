@@ -15,6 +15,11 @@ Then, from the accuracy_evaluator/ directory:
     python run_demo_live.py                                   # temperature-0 greedy pass@1
     python run_demo_live.py --n-samples 5 --temperature 0.6 --ks 1 5   # pass@k
 
+The full datasets are ~1000 problems, which is hours of generation. --limit and
+--datasets cut that down to a quick smoke test of the live path first:
+
+    python run_demo_live.py --datasets humaneval --limit 2    # does the chain work?
+
 pass@1 at temperature 0 is deterministic. pass@k with --temperature > 0 draws
 independent samples that are NOT seed-reproducible: the server contract has no
 seed parameter, so sampling noise is uncontrolled here (see accuracy_eval/client.py).
@@ -24,7 +29,7 @@ from __future__ import annotations
 import argparse
 
 from accuracy_eval.client import LiveInferenceServer
-from accuracy_eval.datasets_loader import load_all
+from accuracy_eval.datasets_loader import LOADERS, load_all, source_policy
 from accuracy_eval.runner import evaluate
 
 
@@ -60,7 +65,46 @@ def parse_args() -> argparse.Namespace:
         "--out", default="results_live.jsonl",
         help="Per-problem JSONL output path (default: results_live.jsonl).",
     )
+    p.add_argument(
+        "--datasets", nargs="+", choices=sorted(LOADERS), metavar="NAME",
+        help=f"Datasets to evaluate: {', '.join(sorted(LOADERS))} (default: all).",
+    )
+    p.add_argument(
+        "--limit", type=int,
+        help="Take only the first N problems of each dataset (default: all). "
+             "First-N, not a random sample: fine for a smoke test, but do not "
+             "report it as a benchmark score.",
+    )
+    p.add_argument(
+        "--max-tokens", type=int, default=512,
+        help="Generation budget per sample (default: 512). The main lever on "
+             "total runtime for a full ~963-problem run.",
+    )
+    p.add_argument(
+        "--timeout", type=float, default=10.0,
+        help="Per-sample sandbox budget in seconds (default: 10). Raise it if "
+             "MBPP+ shows timeouts on a slow machine: its generated harnesses "
+             "are large, and a false timeout is a grading artifact of the "
+             "hardware rather than a property of the model.",
+    )
+    p.add_argument(
+        "--config-id",
+        help="Label for this run, used verbatim as the result rows' config_id "
+             "and hence as the plot legend (e.g. qwen2.5-coder-7b-int4). "
+             "Default: derived from the server's echoed configuration, which for "
+             "a Kaggle model input is a long filesystem path.",
+    )
     return p.parse_args()
+
+
+def load_problems(names: list[str] | None, limit: int | None) -> list:
+    """The selected datasets (all of them by default), each capped at `limit`."""
+    if not names:
+        return load_all(limit)
+    problems = []
+    for name in names:
+        problems += LOADERS[name](limit)
+    return problems
 
 
 def main() -> None:
@@ -73,11 +117,21 @@ def main() -> None:
     if args.temperature > 0.0:
         print("NOTE: temperature > 0 samples are NOT seed-reproducible under the "
               "current server contract (no seed parameter).")
+    if args.limit:
+        print(f"NOTE: --limit {args.limit} takes the FIRST {args.limit} problems of each "
+              "dataset. That is a smoke test of the pipeline, not a benchmark score.")
 
-    server = LiveInferenceServer(args.base_url)
+    print(f"Dataset source policy: {source_policy()} "
+          f"(set $ACCURACY_DATASET_SOURCE=strict to refuse the offline fallback)")
+
+    server = LiveInferenceServer(args.base_url, config_id=args.config_id)
     server.wait_until_ready()
 
-    problems = load_all()
+    # Each loader prints '[loader] <name>: N problems from <source>'. Check that
+    # source says 'huggingface': on a fallback to the bundled offline samples
+    # (3-4 rows each) a small --limit run looks identical to a real one. Under
+    # the 'strict' policy that fallback raises instead.
+    problems = load_problems(args.datasets, args.limit)
     result = evaluate(
         server, problems,
         n_samples=args.n_samples,
@@ -85,6 +139,9 @@ def main() -> None:
         seed=0,
         out_path=args.out,
         ks=tuple(args.ks),
+        max_tokens=args.max_tokens,
+        progress=True,
+        timeout=args.timeout,
     )
 
     label = ("live pass@1" if args.n_samples == 1

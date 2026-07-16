@@ -10,23 +10,55 @@ model are required. The three mock modes exercise the full taxonomy:
     oracle -> correct code passes
     buggy  -> compiles but fails tests  (wrong_answer / runtime_error)
     empty  -> no code at all            (no_code)
+
+setUpModule pins $ACCURACY_DATASET_SOURCE=offline to make that docstring true.
+Without it the loaders reach for the hub whenever `datasets` happens to be
+installed, which turned this suite into a slow, network-dependent one that
+graded the full 963-problem benchmark instead of the 14 bundled samples.
 """
+import os
+import sys
 import unittest
+from unittest import mock
 
 from accuracy_eval.contract import Problem, Request, Response, last_assistant_message
 from accuracy_eval.datasets_loader import (
     LOADERS,
+    SOURCE_BUNDLED,
+    DatasetSourceError,
+    _guess_entry_point,
+    _load_rows,
+    _normalize_mbpp_rows,
     load_all,
     load_humaneval,
     load_humaneval_plus,
     load_mbpp,
     load_mbpp_plus,
+    source_policy,
 )
 from accuracy_eval.extract import defines_entry_point, extract_code
 from accuracy_eval.grader import grade
 from accuracy_eval.metrics import aggregate_pass_at_k, pass_at_k
 from accuracy_eval.mock_server import MockInferenceServer
+from accuracy_eval.prompts import build_prompt
 from accuracy_eval.runner import evaluate
+from accuracy_eval.sandbox import run_code
+
+_SOURCE_ENV = "ACCURACY_DATASET_SOURCE"
+_saved_source_env = None
+
+
+def setUpModule():
+    global _saved_source_env
+    _saved_source_env = os.environ.get(_SOURCE_ENV)
+    os.environ[_SOURCE_ENV] = "offline"
+
+
+def tearDownModule():
+    if _saved_source_env is None:
+        os.environ.pop(_SOURCE_ENV, None)
+    else:
+        os.environ[_SOURCE_ENV] = _saved_source_env
 
 
 # --------------------------------------------------------------------------- #
@@ -228,6 +260,238 @@ class TestEvaluateEndToEnd(unittest.TestCase):
                 lines = [json.loads(line) for line in f if line.strip()]
         self.assertEqual(len(lines), len(self.problems))
         self.assertTrue(all(row["config_id"] == "mock-oracle" for row in lines))
+
+
+# --------------------------------------------------------------------------- #
+# Prompt building — the two shapes, and MBPP's unguessable entry point
+# --------------------------------------------------------------------------- #
+_MBPP_SHAPED = Problem(
+    task_id="Mbpp/1", dataset="mbpp", language="python",
+    prompt="Write a python function to remove the first and last occurrence of a character.",
+    entry_point="remove_Occ",
+    test_code='assert remove_Occ("hello","l") == "heo"\n',
+    canonical_solution="def remove_Occ(s, ch):\n    return s\n",
+)
+
+
+class TestPrompts(unittest.TestCase):
+    def test_humaneval_shaped_asks_for_completion(self):
+        # `prompt` already defines the entry point, so no tests are appended.
+        text = build_prompt(_PROBLEM)
+        self.assertIn("def add(a, b):", text)
+        self.assertNotIn("assert add(2, 3)", text)
+
+    def test_mbpp_shaped_prompt_carries_the_entry_point(self):
+        """The regression that mattered: MBPP ships only prose, but grading
+        demands one exact function name. If the prompt does not carry the name,
+        the model cannot guess it and every MBPP sample grades as no_code."""
+        text = build_prompt(_MBPP_SHAPED)
+        self.assertIn("remove_Occ", text)
+        self.assertIn('assert remove_Occ("hello","l") == "heo"', text)
+
+    def test_mbpp_shaped_prompt_includes_the_description(self):
+        self.assertIn("remove the first and last occurrence",
+                      build_prompt(_MBPP_SHAPED))
+
+    def test_every_real_problem_prompt_names_its_entry_point(self):
+        """Across every bundled dataset, whatever the shape, the model is always
+        told the name it is graded on."""
+        for p in load_all():
+            self.assertIn(p.entry_point, build_prompt(p), f"{p.task_id} hides its entry point")
+
+
+# --------------------------------------------------------------------------- #
+# Sandbox
+# --------------------------------------------------------------------------- #
+class TestSandbox(unittest.TestCase):
+    def test_non_ascii_source_runs(self):
+        """Regression: the temp file was opened without an explicit encoding, so
+        on Windows (cp1252) any non-ASCII in a real problem or in model output
+        raised UnicodeEncodeError and killed the whole run instead of grading."""
+        res = run_code('# —"…é中\ns = "naïve café"\nassert s.startswith("na")\nprint(s)\n')
+        self.assertTrue(res.ok, res.detail)
+        self.assertEqual(res.status, "passed")
+
+    def test_non_ascii_in_failure_output_is_classified(self):
+        res = run_code('raise ValueError("café 中文")\n')
+        self.assertFalse(res.ok)
+        self.assertEqual(res.status, "runtime_error")
+
+    def test_timeout(self):
+        res = run_code("while True:\n    pass\n", timeout=1.0)
+        self.assertFalse(res.ok)
+        self.assertEqual(res.status, "timeout")
+
+
+# --------------------------------------------------------------------------- #
+# Dataset source policy
+# --------------------------------------------------------------------------- #
+class TestDatasetSourcePolicy(unittest.TestCase):
+    def test_offline_policy_is_active_in_this_suite(self):
+        self.assertEqual(source_policy(), "offline")
+
+    def test_offline_policy_uses_bundled_sample_without_touching_the_hub(self):
+        rows, source = _load_rows("openai/openai_humaneval", None, "test",
+                                  "sample_humaneval.jsonl")
+        self.assertEqual(source, SOURCE_BUNDLED)
+        self.assertGreater(len(rows), 0)
+
+    def test_unknown_policy_raises(self):
+        with mock.patch.dict(os.environ, {_SOURCE_ENV: "nonsense"}):
+            with self.assertRaises(ValueError):
+                source_policy()
+
+    def test_strict_policy_refuses_the_bundled_fallback(self):
+        """A Kaggle notebook with internet disabled must fail loudly rather than
+        silently score pass@1 over 3 bundled problems. sys.modules['datasets']
+        = None makes the `from datasets import ...` raise, standing in for an
+        unreachable hub."""
+        with mock.patch.dict(os.environ, {_SOURCE_ENV: "strict"}), \
+             mock.patch.dict(sys.modules, {"datasets": None}):
+            with self.assertRaises(DatasetSourceError):
+                _load_rows("openai/openai_humaneval", None, "test",
+                           "sample_humaneval.jsonl")
+
+    def test_auto_policy_falls_back_instead_of_raising(self):
+        with mock.patch.dict(os.environ, {_SOURCE_ENV: "auto"}), \
+             mock.patch.dict(sys.modules, {"datasets": None}):
+            rows, source = _load_rows("openai/openai_humaneval", None, "test",
+                                      "sample_humaneval.jsonl")
+        self.assertEqual(source, SOURCE_BUNDLED)
+        self.assertGreater(len(rows), 0)
+
+
+# --------------------------------------------------------------------------- #
+# MBPP+ grades on the EvalPlus harness, but never shows it to the model
+# --------------------------------------------------------------------------- #
+_MBPP_PLUS_ROW = {
+    "task_id": 2,
+    "prompt": "Write a function to find the shared elements.",
+    "code": "def similar_elements(a, b):\n    return tuple(set(a) & set(b))\n",
+    "test_imports": [],
+    "test_list": ["assert set(similar_elements((3,4),(4,5))) == set((4,))"],
+    "test": "# " + "x" * 5000 + "\nassert similar_elements((3,4),(4,5)) == (4,)\n",
+}
+
+
+class TestMbppPlusExtendedTests(unittest.TestCase):
+    def test_plus_grades_on_the_extended_harness(self):
+        """Without this, mbpp_plus read `test_list` — the ORIGINAL three MBPP
+        asserts — making it a byte-identical copy of mbpp's weak tests, so the
+        MBPP -> MBPP+ comparison was flat by construction."""
+        p = _normalize_mbpp_rows([_MBPP_PLUS_ROW], "mbpp_plus", use_extended_test=True)[0]
+        self.assertEqual(p.test_code, _MBPP_PLUS_ROW["test"].strip())
+        self.assertNotIn("assert set(similar_elements", p.test_code)
+
+    def test_base_mbpp_still_grades_on_its_asserts(self):
+        p = _normalize_mbpp_rows([_MBPP_PLUS_ROW], "mbpp", use_extended_test=False)[0]
+        self.assertIn("assert set(similar_elements", p.test_code)
+        self.assertNotIn("xxxxx", p.test_code)
+
+    def test_the_extended_harness_never_reaches_the_prompt(self):
+        """It is ~9KB of generated cases with every expected output inlined."""
+        p = _normalize_mbpp_rows([_MBPP_PLUS_ROW], "mbpp_plus", use_extended_test=True)[0]
+        text = build_prompt(p)
+        self.assertNotIn("xxxxx", text)
+        self.assertIn("similar_elements", text)
+        self.assertLess(len(text), 1000)
+
+    def test_missing_extended_column_falls_back(self):
+        """The bundled offline samples carry no `test` column."""
+        row = {k: v for k, v in _MBPP_PLUS_ROW.items() if k != "test"}
+        p = _normalize_mbpp_rows([row], "mbpp_plus", use_extended_test=True)[0]
+        self.assertIn("assert set(similar_elements", p.test_code)
+
+
+# --------------------------------------------------------------------------- #
+# MBPP entry-point derivation
+# --------------------------------------------------------------------------- #
+class TestGuessEntryPoint(unittest.TestCase):
+    """The entry point is the defined function the tests CALL. Taking the first
+    `def` picks a helper on real rows (Mbpp/18, /56, /70), which makes the
+    problem unpassable even for the canonical solution."""
+
+    def test_helper_defined_first_is_not_the_entry_point(self):
+        row = {
+            "code": "def rev(num):\n    return num\ndef check(n):\n    return 2 * rev(n) == n + 1\n",
+            "test_list": ["assert check(70) == False"],
+        }
+        self.assertEqual(_guess_entry_point(row), "check")
+
+    def test_single_function(self):
+        row = {
+            "code": "def similar_elements(a, b):\n    return ()\n",
+            "test_list": ["assert set(similar_elements((3,4),(4,5))) == set((4,))"],
+        }
+        self.assertEqual(_guess_entry_point(row), "similar_elements")
+
+    def test_falls_back_to_last_def_when_tests_call_nothing_defined(self):
+        row = {"code": "def a():\n    pass\ndef b():\n    pass\n", "test_list": ["assert True"]}
+        self.assertEqual(_guess_entry_point(row), "b")
+
+    def test_no_def_at_all(self):
+        self.assertEqual(_guess_entry_point({"code": "x = 1", "test_list": []}), "solution")
+
+    def test_every_bundled_mbpp_canonical_defines_its_entry_point(self):
+        """The invariant the 3 broken rows violated: if the canonical solution
+        does not define the entry point, nothing can ever pass the problem."""
+        for name in ("mbpp", "mbpp_plus"):
+            for p in LOADERS[name](None):
+                self.assertTrue(
+                    defines_entry_point(p.canonical_solution, p.entry_point),
+                    f"{p.task_id}: canonical does not define {p.entry_point!r}",
+                )
+
+
+# --------------------------------------------------------------------------- #
+# Runner: crash-safe streaming + generation params
+# --------------------------------------------------------------------------- #
+class _RecordingServer:
+    """Captures the Requests the runner sends, and can fail on demand."""
+
+    def __init__(self, fail_after: int | None = None):
+        self.requests: list[Request] = []
+        self.fail_after = fail_after
+
+    def generate(self, request: Request) -> Response:
+        if self.fail_after is not None and len(self.requests) >= self.fail_after:
+            raise RuntimeError("server died mid-run")
+        self.requests.append(request)
+        return Response(
+            conversation=[{"role": "assistant", "content": "```python\ndef add(a, b):\n    return a + b\n```"}],
+            performance={},
+            config_id="rec",
+        )
+
+
+class TestRunnerStreaming(unittest.TestCase):
+    def test_max_tokens_is_forwarded(self):
+        server = _RecordingServer()
+        evaluate(server, [_PROBLEM], n_samples=1, max_tokens=128)
+        self.assertEqual(server.requests[0].generation_params["max_tokens"], 128)
+
+    def test_max_tokens_defaults_to_512(self):
+        server = _RecordingServer()
+        evaluate(server, [_PROBLEM], n_samples=1)
+        self.assertEqual(server.requests[0].generation_params["max_tokens"], 512)
+
+    def test_rows_survive_a_crash_mid_run(self):
+        """A full run is hours long on a preemptible Kaggle session. Rows are
+        flushed as they are graded, so a crash at problem N leaves the first
+        N-1 on disk as valid JSONL instead of losing everything."""
+        import json
+        import tempfile
+
+        problems = [_PROBLEM, _PROBLEM, _PROBLEM]
+        server = _RecordingServer(fail_after=2)
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "partial.jsonl")
+            with self.assertRaises(RuntimeError):
+                evaluate(server, problems, n_samples=1, out_path=out)
+            with open(out, encoding="utf-8") as f:
+                lines = [json.loads(line) for line in f if line.strip()]
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(all(row["config_id"] == "rec" for row in lines))
 
 
 if __name__ == "__main__":
