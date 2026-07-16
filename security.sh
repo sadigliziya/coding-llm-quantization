@@ -166,15 +166,19 @@ if [ "$RUN_AGENT" = "true" ]; then
     # see run_agent_experiment.py's _warn_if_tool_budget_mismatch().
     #
     # --tool-call-pattern: the server's Hermes-style default
-    # (<tool_call>...</tool_call>) does NOT match Qwen2.5-Coder's actual
+    # (<tool_call>...</tool_call>) does NOT match Qwen2.5-Coder's documented
     # tool-call tag (<tools>{json}</tools> - see inference_server/config.py's
-    # --tool-format docs). Without this override, every tool call the model
-    # makes goes unrecognized and gets treated as the final code submission
-    # instead - live-verified (n=35/35 tasks, tool_calls=0 across the board,
-    # the JSON tool-call payload extracted as "code" -> CUSTOM_UNPARSEABLE_CODE
-    # on every Mode-B task). Override with TOOL_CALL_PATTERN=<regex> for a
-    # non-Coder model that needs the Hermes default or a different syntax.
-    TOOL_CALL_PATTERN="${TOOL_CALL_PATTERN:-<tools>\s*(.*?)\s*</tools>}"
+    # --tool-format docs). A first fix that matched only <tools> still missed
+    # calls live-verified against Qwen2.5-Coder-7B-int4 on Kaggle: it emits
+    # <tools> on some turns and Hermes-style <tool_call> on others within the
+    # SAME run, so a single-tag pattern still lets calls through unrecognized
+    # (CUSTOM_UNPARSEABLE_CODE / CUSTOM_CPP_SYNTAX_ERROR on those turns). This
+    # pattern accepts either tag as the opening/closing delimiter around one
+    # capture group - group(1) is what model_runner.py's _parse_tool_calls
+    # reads (see its docstring), so this must stay a SINGLE capture group, not
+    # split across a `(a)|(b)` alternation. Override with TOOL_CALL_PATTERN=
+    # <regex> for a non-Coder model that needs the plain Hermes default.
+    TOOL_CALL_PATTERN="${TOOL_CALL_PATTERN:-(?:<tool_call>|<tools>)\s*(.*?)\s*(?:</tool_call>|</tools>)}"
     run_phase "Agent" "$LOG_DIR/inference_server_agent.log" \
         security_eval/agent/run_agent_experiment.py \
         --tools check_security verify_security_fix \
