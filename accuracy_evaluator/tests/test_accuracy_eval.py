@@ -16,6 +16,8 @@ Without it the loaders reach for the hub whenever `datasets` happens to be
 installed, which turned this suite into a slow, network-dependent one that
 graded the full 963-problem benchmark instead of the 14 bundled samples.
 """
+import contextlib
+import io
 import os
 import sys
 import unittest
@@ -491,6 +493,30 @@ class TestRunnerStreaming(unittest.TestCase):
                           "}\nint main(){}\n", "")
         result = evaluate(server, [problem], n_samples=1)
         self.assertEqual(result["rows"][0]["language"], "cpp")
+
+    def test_progress_is_line_based_and_reports_eta(self):
+        """A Kaggle 'Save & Run All' log is captured text: a \\r bar renders as
+        nothing, leaving an hours-long run indistinguishable from a wedged one.
+        These lines must survive capture, and carry an ETA."""
+        problems = [_PROBLEM] * 10
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            evaluate(_RecordingServer(), problems, n_samples=1,
+                     progress=True, progress_every=5)
+        lines = [l for l in buf.getvalue().splitlines() if l.startswith("[")]
+        # first, 5, 10 -> and the last is always emitted
+        self.assertEqual(len(lines), 3, buf.getvalue())
+        self.assertIn("[    1/10]", lines[0])
+        self.assertIn("[   10/10]", lines[-1])
+        for line in lines:
+            self.assertIn("eta", line)
+            self.assertIn("unit", line)  # the dataset name
+
+    def test_progress_is_silent_by_default(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            evaluate(_RecordingServer(), [_PROBLEM] * 3, n_samples=1)
+        self.assertEqual(buf.getvalue(), "")
 
     def test_rows_survive_a_crash_mid_run(self):
         """A full run is hours long on a preemptible Kaggle session. Rows are

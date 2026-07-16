@@ -27,6 +27,7 @@ seed parameter, so sampling noise is uncontrolled here (see accuracy_eval/client
 from __future__ import annotations
 
 import argparse
+from collections import Counter, defaultdict
 
 from accuracy_eval.client import LiveInferenceServer
 from accuracy_eval.datasets_loader import LOADERS, load_all, source_policy
@@ -34,12 +35,34 @@ from accuracy_eval.runner import evaluate
 from accuracy_eval.sandbox import find_cpp_compiler
 
 
+# Above this many rows, listing every sample buries the numbers rather than
+# showing them — a full run is ~1521 lines into a Kaggle log. Summarize instead;
+# the per-sample detail is in the JSONL and the plots.
+_MAX_ROWS_LISTED = 50
+
+
 def show(title, result):
     print(f"\n=== {title}  (config_id={result['config_id']}) ===")
     print(f"problems: {result['n_problems']}   metrics: {result['metrics']}")
-    for r in result["rows"]:
-        flag = "PASS" if r["passed"] else "FAIL"
-        print(f"  [{flag}] {r['task_id']:<16} {r['error_type']}")
+
+    rows = result["rows"]
+    if len(rows) <= _MAX_ROWS_LISTED:
+        for r in rows:
+            flag = "PASS" if r["passed"] else "FAIL"
+            print(f"  [{flag}] {r['task_id']:<16} {r['error_type']}")
+        return
+
+    by_dataset: dict[str, list] = defaultdict(list)
+    for r in rows:
+        by_dataset[r["dataset"]].append(r)
+
+    print(f"\n  {'dataset':<16} {'lang':<7} {'n':>5} {'pass@1':>7}   error types")
+    for dataset, rs in by_dataset.items():
+        passed = sum(1 for r in rs if r["passed"])
+        errors = Counter(r["error_type"] for r in rs if not r["passed"])
+        breakdown = ", ".join(f"{k}={v}" for k, v in errors.most_common()) or "-"
+        print(f"  {dataset:<16} {rs[0].get('language', '?'):<7} {len(rs):>5} "
+              f"{100.0 * passed / len(rs):6.1f}%   {breakdown}")
 
 
 def parse_args() -> argparse.Namespace:

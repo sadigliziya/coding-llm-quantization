@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import time
 from dataclasses import dataclass, asdict
 
 from .contract import InferenceServer, Problem, Request, last_assistant_message
@@ -37,21 +38,48 @@ class ResultRow:
     prompt_version: str
 
 
-def _with_progress(problems: list[Problem], enabled: bool):
-    """Wrap the problem loop in a tqdm bar when asked, if tqdm is importable.
+def _hms(seconds: float) -> str:
+    seconds = int(max(seconds, 0))
+    hours, rest = divmod(seconds, 3600)
+    minutes, secs = divmod(rest, 60)
+    return f"{hours}:{minutes:02d}:{secs:02d}"
 
-    A full run is ~963 problems and hours long, so a silent loop is
-    indistinguishable from a hung one. tqdm is a soft dependency: the rest of
-    accuracy_eval imports with no third-party packages and the test suite relies
-    on that, so a missing tqdm degrades to no bar rather than an ImportError.
+
+class _Progress:
+    """Line-based progress for the (hours-long) full runs.
+
+    Deliberately NOT a tqdm bar. The target environment is a Kaggle "Save & Run
+    All" job whose log is captured text: a \\r-updating bar does not render
+    there, so the entire run shows nothing between "Server ready" and the final
+    summary, and a slow run looks exactly like a wedged one. Plain flushed lines
+    survive capture, and carry the ETA needed to judge whether a run will finish
+    before the session's wall-clock limit.
+
+    `pass` is the running share of graded SAMPLES that passed — equal to pass@1
+    for the default greedy n_samples=1, and honest (rather than mislabelled) for
+    n>1. It is a progress signal, not the reported metric.
     """
-    if not enabled:
-        return problems
-    try:
-        from tqdm import tqdm  # type: ignore
-    except ImportError:
-        return problems
-    return tqdm(problems, desc="grading", unit="problem")
+
+    def __init__(self, total: int, enabled: bool, every: int = 25):
+        self.total = total
+        self.enabled = enabled and total > 0
+        self.every = max(1, every)
+        self.start = time.time()
+
+    def update(self, done: int, problem: Problem, passed_samples: int,
+               total_samples: int) -> None:
+        if not self.enabled:
+            return
+        # Always emit the first and last; otherwise every `every` problems, so a
+        # 1521-problem run logs ~60 lines rather than 1521.
+        if done not in (1, self.total) and done % self.every:
+            return
+        elapsed = time.time() - self.start
+        eta = (elapsed / done) * (self.total - done)
+        share = (100.0 * passed_samples / total_samples) if total_samples else 0.0
+        print(f"[{done:>5}/{self.total}] {100.0 * done / self.total:3.0f}%  "
+              f"{problem.dataset:<15} pass {share:3.0f}%  "
+              f"elapsed {_hms(elapsed)}  eta {_hms(eta)}", flush=True)
 
 
 def evaluate(
@@ -64,6 +92,7 @@ def evaluate(
     ks: tuple[int, ...] = (1,),
     max_tokens: int = 512,
     progress: bool = False,
+    progress_every: int = 25,
     timeout: float = 10.0,
 ) -> dict:
     """`timeout` is the per-sample sandbox budget. It is tunable because MBPP+'s
@@ -77,6 +106,8 @@ def evaluate(
     rows: list[ResultRow] = []
     per_problem: list[tuple[int, int]] = []  # (n, c) for pass@k
     config_id = "unknown"
+    reporter = _Progress(len(problems), enabled=progress, every=progress_every)
+    passed_samples = 0
 
     # Rows are streamed to disk as they are graded, not buffered to the end: a
     # full run takes hours on a Kaggle/Colab session that can be preempted, and
@@ -86,7 +117,7 @@ def evaluate(
         sink = stack.enter_context(open(out_path, "w", encoding="utf-8")) \
             if out_path else None
 
-        for p in _with_progress(problems, progress):
+        for index, p in enumerate(problems, start=1):
             prompt = build_prompt(p)
             c = 0
             for s in range(n_samples):
@@ -112,6 +143,8 @@ def evaluate(
                     sink.write(json.dumps(asdict(row)) + "\n")
                     sink.flush()
             per_problem.append((n_samples, c))
+            passed_samples += c
+            reporter.update(index, p, passed_samples, index * n_samples)
 
     metrics = {f"pass@{k}": aggregate_pass_at_k(per_problem, k) for k in ks if k <= n_samples}
 
