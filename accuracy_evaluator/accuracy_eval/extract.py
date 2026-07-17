@@ -28,15 +28,47 @@ _PY_DEF = "^[^\\S\\r\\n]*(?:async[^\\S\\r\\n]+)?def[^\\S\\r\\n]+{name}[^\\S\\r\\
 _CPP_DEF = r"\b{name}[^\S\r\n]*\([^;{{}}]*\)[^\S\r\n]*(?:const[^\S\r\n]*)?\{{"
 
 
-def extract_code(raw: str) -> str:
-    """Return the best-guess runnable code from a raw model generation."""
+def _is_tool_call_json(block: str) -> bool:
+    """True if `block` is a tool-call JSON object rather than code.
+
+    This is what a model leaves in its text when it emits ```json {"name":
+    "execute_python", "arguments": ...} instead of using the tool protocol and
+    the server's loop failed to parse it out (an embedded fence the server only
+    strips when it is the whole turn). Matched by SHAPE, not json.loads, so a
+    malformed such block — which small models routinely produce when escaping a
+    function-with-docstring into a JSON string — is still recognised and skipped.
+    """
+    s = block.strip()
+    return s.startswith("{") and '"name"' in s and '"arguments"' in s
+
+
+def extract_code(raw: str, entry_point: str | None = None,
+                 language: str = "python") -> str:
+    """Return the best-guess runnable code from a raw model generation.
+
+    When `entry_point` is given, prefer the LAST fenced block that actually
+    defines it. Without this, a (failed) agentic turn — where the model writes
+    the function in a ```python block and then appends a ```json tool call —
+    hits the old "last block wins" rule and returns the JSON, grading a correct
+    answer as no_code. With the entry point in hand the real function is picked
+    regardless of a trailing tool-call fence. The baseline is unaffected: a plain
+    single ```python block defines the entry point and is returned as before.
+    """
     if raw is None:
         return ""
     blocks = _FENCE.findall(raw)
-    if blocks:
-        # last fenced block is usually the final answer
-        return blocks[-1].strip()
-    return raw.strip()
+    if not blocks:
+        return raw.strip()
+    if entry_point:
+        for block in reversed(blocks):
+            if defines_entry_point(block, entry_point, language):
+                return block.strip()
+    # No entry point supplied, or none of the blocks define it: fall back to the
+    # last block that is not a leftover tool-call JSON object.
+    for block in reversed(blocks):
+        if not _is_tool_call_json(block):
+            return block.strip()
+    return blocks[-1].strip()
 
 
 def defines_entry_point(code: str, entry_point: str, language: str = "python") -> bool:

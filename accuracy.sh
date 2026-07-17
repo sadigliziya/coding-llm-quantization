@@ -148,11 +148,19 @@ if [ "${AGENTIC:-0}" = "1" ]; then
     # the per-problem system prompt points each at its own tool. execute_cpp
     # needs g++, already ensured above.
     #
-    # --tool-call-pattern: Qwen2.5-Coder emits its tool calls as <tools>{json}
-    # </tools> on some turns and Hermes-style <tool_call> on others, so a single
-    # tag misses calls (verified by the security team - see security.sh). One
-    # capture group, either delimiter. Override for a non-Coder model.
-    TOOL_CALL_PATTERN="${TOOL_CALL_PATTERN:-(?:<tool_call>|<tools>)\s*(.*?)\s*(?:</tool_call>|</tools>)}"
+    # --tool-call-pattern. Qwen2.5-Coder does not reliably use the Hermes tags:
+    # live dumps show 7B-int4 emitting the call as an EMBEDDED ```json { ... }
+    # fence, after the function and some prose, in a single turn. The server's
+    # built-in ```json fallback only fires when the fence is the WHOLE turn
+    # (it is anchored ^...$), so an embedded one is missed and the loop never
+    # runs. This pattern adds the ```json fence as a third opening/closing
+    # delimiter alongside <tool_call>/<tools>, and since the server searches it
+    # with finditer (not anchored) it catches the embedded call. Backticks are
+    # written \x60 so bash does not treat them as command substitution; the
+    # server compiles the pattern with re.DOTALL. Still ONE capture group (the
+    # payload), as model_runner._parse_tool_calls requires. Override for a model
+    # that uses different syntax.
+    TOOL_CALL_PATTERN="${TOOL_CALL_PATTERN:-(?:\x60\x60\x60json\s*|<tool_call>\s*|<tools>\s*)(.*?)(?:\s*\x60\x60\x60|\s*</tool_call>|\s*</tools>)}"
     SERVER_TOOL_ARGS=(
         --tools execute_python execute_cpp
         --max-tool-iterations "${MAX_TOOL_ITERATIONS:-3}"

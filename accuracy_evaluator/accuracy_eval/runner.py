@@ -138,7 +138,10 @@ def evaluate(
                 resp = server.generate(req)
                 config_id = resp.config_id
                 raw = last_assistant_message(resp.conversation)
-                code = extract_code(raw)
+                # entry_point/language let extract_code pick the block that
+                # defines the target function over a trailing ```json tool call
+                # an agentic turn may leave behind (see extract.extract_code).
+                code = extract_code(raw, entry_point=p.entry_point, language=p.language)
                 g = grade(code, p, timeout=timeout)
                 c += int(g.passed)
                 row = ResultRow(

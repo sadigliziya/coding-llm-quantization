@@ -18,7 +18,9 @@ graded the full 963-problem benchmark instead of the 14 bundled samples.
 """
 import contextlib
 import io
+import json
 import os
+import re
 import sys
 import unittest
 from unittest import mock
@@ -110,6 +112,93 @@ class TestExtract(unittest.TestCase):
     def test_defines_entry_point(self):
         self.assertTrue(defines_entry_point("def foo():\n    pass", "foo"))
         self.assertFalse(defines_entry_point("def bar():\n    pass", "foo"))
+
+
+# --------------------------------------------------------------------------- #
+# Code extraction when a failed agentic turn leaves a trailing ```json tool call
+# --------------------------------------------------------------------------- #
+class TestExtractAgenticLeftover(unittest.TestCase):
+    """The model writes the function in a ```python block, then appends a ```json
+    tool call in the SAME turn (the loop failed to parse it out). extract_code
+    must return the function, not the JSON — which graded as no_code before."""
+
+    _RAW = (
+        "```python\n"
+        "def has_close_elements(numbers, threshold):\n"
+        "    return False\n"
+        "```\n\n"
+        "Let's test it with the execute_python tool:\n\n"
+        "```json\n"
+        '{"name": "execute_python", "arguments": {"code": "print(1)"}}\n'
+        "```"
+    )
+
+    def test_entry_point_block_is_picked_over_trailing_json(self):
+        code = extract_code(self._RAW, entry_point="has_close_elements")
+        self.assertIn("def has_close_elements", code)
+        self.assertFalse(code.strip().startswith("{"))
+
+    def test_without_entry_point_still_skips_the_tool_call_json(self):
+        code = extract_code(self._RAW)
+        self.assertNotIn('"arguments"', code)
+        self.assertIn("def has_close_elements", code)
+
+    def test_malformed_tool_call_json_is_still_skipped(self):
+        # String-shaped detection, not json.loads, so a broken call is skipped too.
+        raw = ("```python\ndef f():\n    return 1\n```\n\n"
+               '```json\n{"name": "execute_python", "arguments": {not valid}}\n```')
+        self.assertIn("def f", extract_code(raw))
+
+    def test_baseline_single_block_unaffected(self):
+        raw = "```python\ndef add(a, b):\n    return a + b\n```"
+        self.assertEqual(extract_code(raw, entry_point="add"),
+                         "def add(a, b):\n    return a + b")
+
+    def test_cpp_entry_point_picked_over_trailing_json(self):
+        raw = ("```cpp\nint f(int x) { return x; }\n```\n\n"
+               '```json\n{"name": "execute_cpp", "arguments": {}}\n```')
+        code = extract_code(raw, entry_point="f", language="cpp")
+        self.assertIn("int f(int x)", code)
+
+
+# --------------------------------------------------------------------------- #
+# The AGENTIC --tool-call-pattern accuracy.sh sets for the server
+# --------------------------------------------------------------------------- #
+class TestAgenticToolCallPattern(unittest.TestCase):
+    """The server compiles --tool-call-pattern with re.DOTALL and searches it
+    with finditer. The AGENTIC pattern must catch the model's EMBEDDED ```json
+    tool call while never matching a ```python code block, in ONE capture group."""
+
+    # Mirrors accuracy.sh's AGENTIC pattern. There the backtick is written \\x60
+    # so bash does not run command substitution; here real backticks, same regex.
+    # test_accuracy_sh_still_carries_this_pattern guards against drift.
+    PATTERN = (r"(?:```json\s*|<tool_call>\s*|<tools>\s*)(.*?)"
+               r"(?:\s*```|\s*</tool_call>|\s*</tools>)")
+
+    def _find(self, text):
+        return list(re.compile(self.PATTERN, re.DOTALL).finditer(text))
+
+    def test_matches_embedded_json_fence_and_captures_valid_json(self):
+        text = ("```python\ndef f(): pass\n```\n\n"
+                '```json\n{"name": "execute_python", "arguments": {}}\n```')
+        matches = self._find(text)
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(json.loads(matches[0].group(1))["name"], "execute_python")
+
+    def test_does_not_match_a_python_code_block(self):
+        self.assertEqual(self._find("```python\ndef f():\n    return 1\n```"), [])
+
+    def test_still_matches_hermes_tags(self):
+        self.assertEqual(len(self._find('<tool_call>\n{"name": "x"}\n</tool_call>')), 1)
+
+    def test_exactly_one_capture_group(self):
+        # model_runner._parse_tool_calls reads group(1); more than one breaks it.
+        self.assertEqual(re.compile(self.PATTERN).groups, 1)
+
+    def test_accuracy_sh_still_carries_this_pattern(self):
+        from pathlib import Path
+        sh = Path(__file__).resolve().parents[2] / "accuracy.sh"
+        self.assertIn(r"\x60\x60\x60json", sh.read_text(encoding="utf-8"))
 
 
 # --------------------------------------------------------------------------- #
