@@ -452,7 +452,11 @@ class TestGuessEntryPoint(unittest.TestCase):
 # Runner: crash-safe streaming + generation params
 # --------------------------------------------------------------------------- #
 class _RecordingServer:
-    """Captures the Requests the runner sends, and can fail on demand."""
+    """Captures the Requests the runner sends, and can fail on demand.
+
+    When it receives a system_prompt (agentic), it replies with a multi-turn
+    conversation whose code is in the FINAL assistant message, after a tool turn
+    — the shape last_assistant_message must read past."""
 
     def __init__(self, fail_after: int | None = None):
         self.requests: list[Request] = []
@@ -462,11 +466,17 @@ class _RecordingServer:
         if self.fail_after is not None and len(self.requests) >= self.fail_after:
             raise RuntimeError("server died mid-run")
         self.requests.append(request)
-        return Response(
-            conversation=[{"role": "assistant", "content": "```python\ndef add(a, b):\n    return a + b\n```"}],
-            performance={},
-            config_id="rec",
-        )
+        answer = "```python\ndef add(a, b):\n    return a + b\n```"
+        if request.system_prompt:
+            conversation = [
+                {"role": "assistant", "content": "",
+                 "tool_calls": [{"function": {"name": "execute_python"}}]},
+                {"role": "tool", "name": "execute_python", "content": "5\n"},
+                {"role": "assistant", "content": "verified: " + answer},
+            ]
+        else:
+            conversation = [{"role": "assistant", "content": answer}]
+        return Response(conversation=conversation, performance={}, config_id="rec")
 
 
 class TestRunnerStreaming(unittest.TestCase):
@@ -517,6 +527,53 @@ class TestRunnerStreaming(unittest.TestCase):
         with contextlib.redirect_stdout(buf):
             evaluate(_RecordingServer(), [_PROBLEM] * 3, n_samples=1)
         self.assertEqual(buf.getvalue(), "")
+
+    def test_baseline_sends_no_system_prompt(self):
+        server = _RecordingServer()
+        evaluate(server, [_PROBLEM], n_samples=1, agentic=False)
+        self.assertIsNone(server.requests[0].system_prompt)
+
+    def test_agentic_sends_a_language_matched_system_prompt(self):
+        server = _RecordingServer()
+        cpp = Problem("T/c", "humaneval_cpp", "cpp", "int f() {", "f",
+                      "}\nint main(){}\n", "")
+        evaluate(server, [_PROBLEM, cpp], n_samples=1, agentic=True)
+        py_sp, cpp_sp = server.requests[0].system_prompt, server.requests[1].system_prompt
+        self.assertIn("execute_python", py_sp)
+        self.assertNotIn("execute_cpp", py_sp)
+        self.assertIn("execute_cpp", cpp_sp)
+        self.assertNotIn("execute_python", cpp_sp)
+
+    def test_agentic_extracts_code_from_the_final_turn(self):
+        """The agent loop puts tool turns before the final answer; grading must
+        read the last assistant message, not the first."""
+        server = _RecordingServer()
+        result = evaluate(server, [_PROBLEM], n_samples=1, agentic=True)
+        self.assertTrue(result["rows"][0]["passed"], result["rows"][0]["detail"])
+        self.assertEqual(result["metrics"]["pass@1"], 1.0)
+
+    def test_client_forwards_system_prompt_only_when_set(self):
+        """The server rejects a blank system_prompt, so the client must omit the
+        field entirely for the baseline rather than send ''."""
+        from accuracy_eval.client import LiveInferenceServer
+        payloads = []
+
+        class _FakeResp:
+            def raise_for_status(self): pass
+            def json(self):
+                return {"conversation": [{"role": "assistant", "content": "x"}],
+                        "performance": {}, "configuration": {}}
+
+        def fake_post(url, json=None, timeout=None):
+            payloads.append(json)
+            return _FakeResp()
+
+        client = LiveInferenceServer("http://x")
+        with mock.patch("accuracy_eval.client.requests.post", fake_post):
+            client.generate(Request(prompt="p"))
+            client.generate(Request(prompt="p", system_prompt="sys"))
+        self.assertNotIn("system_prompt", payloads[0])
+        self.assertEqual(payloads[1]["system_prompt"], "sys")
 
     def test_rows_survive_a_crash_mid_run(self):
         """A full run is hours long on a preemptible Kaggle session. Rows are

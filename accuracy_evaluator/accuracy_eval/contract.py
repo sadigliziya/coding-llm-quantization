@@ -42,6 +42,12 @@ class Request:
     prompt: str
     generation_params: dict[str, Any] = field(default_factory=dict)
     # convention: {"temperature": 0.0, "max_tokens": 512, "seed": 0, "stop": [...]}
+    # Optional. When set, seeds a system turn ahead of the prompt — this is what
+    # turns a run "agentic": it instructs the model to test its code with a tool
+    # (execute_python / execute_cpp) before answering. None = plain single-turn
+    # generation (the baseline). The mock ignores it; only a live --tools server
+    # acts on it.
+    system_prompt: str | None = None
 
 
 @dataclass

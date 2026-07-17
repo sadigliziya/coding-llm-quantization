@@ -9,10 +9,16 @@
 #
 #   bash accuracy.sh /kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1
 #
-# The one hard difference from security.sh: the server is started WITHOUT
-# --tools. The accuracy evaluator grades plain single-turn generation, and an
-# agent loop would add tool-call turns to the conversation that the code
-# extractor would then have to read past (see accuracy_eval/client.py).
+# By default the server is started WITHOUT --tools: the accuracy evaluator grades
+# plain single-turn generation (the "direct" baseline). AGENTIC=1 flips that on -
+# see the AGENTIC knob below - to measure whether letting the model test its own
+# code first raises pass@1. The two are separate runs with distinct tags, so they
+# sit side by side in the plots. Grading is identical either way; only how the
+# model produces the code differs.
+#
+# The intended study, per model:
+#   bash accuracy.sh <model>              # baseline, all six datasets
+#   AGENTIC=1 bash accuracy.sh <model>    # agentic, humaneval/mbpp + both C++
 #
 # ---------------------------------------------------------------------------
 # Knobs (environment variables)
@@ -26,6 +32,16 @@
 #                       falling back to ./accuracy_results off-Kaggle). On Kaggle
 #                       only /kaggle/working survives the session, so results must
 #                       NOT be written into the cloned repo.
+#   AGENTIC=1           agentic run instead of the direct baseline: start the
+#                       server with --tools execute_python execute_cpp and tell
+#                       the model (via a system prompt) to test its code before
+#                       answering. Appends '-agentic' to the run tag so it does
+#                       not overwrite or collide with the baseline. Default
+#                       datasets become "humaneval mbpp humaneval_cpp mbpp_cpp"
+#                       (the _plus variants are dropped: agentic is ~3-5x slower
+#                       per problem, so the heavy EvalPlus sets are impractical).
+#                       Tunable: MAX_TOOL_ITERATIONS (default 3), TOOL_CALL_PATTERN
+#                       (default matches Qwen2.5-Coder, as in security.sh).
 #   ACCURACY_DATASET_SOURCE=strict|auto|offline
 #                       default 'strict': fail loudly if the real datasets cannot
 #                       be pulled from the hub, instead of silently falling back
@@ -115,6 +131,39 @@ default_tag() {
 }
 TAG="${RUN_TAG:-$(default_tag "$MODEL_ID")}"
 
+# ---------------------------------------------------------------------------
+# AGENTIC vs. baseline (direct) configuration.
+#
+# Baseline: no --tools, no system prompt, all six datasets.
+# Agentic:  server started with the two execution tools, run_demo_live.py sent
+#           --agentic (which adds the "test your code first" system prompt), and
+#           a '-agentic' tag suffix so the two runs never collide - they are
+#           compared, not merged.
+# ---------------------------------------------------------------------------
+SERVER_TOOL_ARGS=()
+AGENTIC_ARGS=()
+if [ "${AGENTIC:-0}" = "1" ]; then
+    TAG="${TAG}-agentic"
+    # execute_python AND execute_cpp: an agentic run may span both languages, and
+    # the per-problem system prompt points each at its own tool. execute_cpp
+    # needs g++, already ensured above.
+    #
+    # --tool-call-pattern: Qwen2.5-Coder emits its tool calls as <tools>{json}
+    # </tools> on some turns and Hermes-style <tool_call> on others, so a single
+    # tag misses calls (verified by the security team - see security.sh). One
+    # capture group, either delimiter. Override for a non-Coder model.
+    TOOL_CALL_PATTERN="${TOOL_CALL_PATTERN:-(?:<tool_call>|<tools>)\s*(.*?)\s*(?:</tool_call>|</tools>)}"
+    SERVER_TOOL_ARGS=(
+        --tools execute_python execute_cpp
+        --max-tool-iterations "${MAX_TOOL_ITERATIONS:-3}"
+        --tool-call-pattern "$TOOL_CALL_PATTERN"
+    )
+    AGENTIC_ARGS=(--agentic)
+    # Agentic is ~3-5x slower per problem (multiple model calls each), so the
+    # default set drops the large _plus benchmarks. Overridable with DATASETS.
+    DATASETS="${DATASETS:-humaneval mbpp humaneval_cpp mbpp_cpp}"
+fi
+
 # Results must land somewhere that survives the session: on Kaggle only
 # /kaggle/working does, and the cloned repo does not. Namespaced per run so the
 # four models' notebooks don't overwrite each other's CSVs/plots.
@@ -133,6 +182,7 @@ export ACCURACY_DATASET_SOURCE="${ACCURACY_DATASET_SOURCE:-strict}"
 
 echo "=== Accuracy evaluation ==="
 echo "  model:    $MODEL_ID"
+echo "  mode:     $([ "${AGENTIC:-0}" = "1" ] && echo 'AGENTIC (--tools; model tests its code first)' || echo 'baseline (direct, no tools)')"
 echo "  run tag:  $TAG   (this is the config_id in the results and plots)"
 echo "  output:   $OUT_DIR"
 echo "  datasets: ${DATASETS:-all six (~1521 problems: 963 Python + 558 C++)}${LIMIT:+  (LIMIT=$LIMIT - SMOKE TEST, not a reportable score)}"
@@ -152,10 +202,12 @@ echo "  (watch the load live from another cell with:  tail -f $LOG_FILE )"
 BASE_URL="http://${INFERENCE_SERVER_HOST:-127.0.0.1}:${INFERENCE_SERVER_PORT:-8000}"
 READY_TIMEOUT="${INFERENCE_SERVER_READY_TIMEOUT:-600}"
 
-# NOTE: no --tools. See the header.
+# SERVER_TOOL_ARGS is empty for the baseline (no --tools) and carries the two
+# execution tools + agent-loop config when AGENTIC=1. See the config block above.
 python -m inference_server \
     --model-id "$MODEL_ID" \
     "${PLACEMENT_ARGS[@]}" \
+    "${SERVER_TOOL_ARGS[@]}" \
     >"$LOG_FILE" 2>&1 &
 pid_server=$!
 
@@ -234,7 +286,8 @@ TIMEOUT_ARGS=()
         "${DATASET_ARGS[@]}" \
         "${LIMIT_ARGS[@]}" \
         "${MAX_TOKENS_ARGS[@]}" \
-        "${TIMEOUT_ARGS[@]}"
+        "${TIMEOUT_ARGS[@]}" \
+        "${AGENTIC_ARGS[@]}"
 )
 experiment_rc=$?
 

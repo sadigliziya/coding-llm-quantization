@@ -80,9 +80,33 @@ DATASETS=humaneval LIMIT=2 bash accuracy.sh <model>   # ~2 min smoke test first
 bash accuracy.sh /kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1
 ```
 
-It starts the server **without `--tools`**: the evaluator grades plain
-single-turn generation, and an agent loop would add tool-call turns the
-extractor would have to read past.
+By default it starts the server **without `--tools`**: the evaluator grades plain
+single-turn generation (the "direct" baseline).
+
+### Agentic mode (`AGENTIC=1`)
+
+`AGENTIC=1 bash accuracy.sh <model>` measures a different thing: pass@1 when the
+model may **test its own code before answering**. It starts the server with
+`--tools execute_python execute_cpp` and sends a per-problem system prompt telling
+the model to run its code (on the visible examples) and fix it before giving a
+final answer. Grading is identical to the baseline — the final answer is
+extracted and run against the hidden tests — so the two are directly comparable.
+
+The run is a separate one with a `-agentic` tag suffix, so baseline and agentic
+never overwrite each other and sit side by side in the plots. Because each
+agentic problem is several model calls, it is ~3-5x slower, so the default
+dataset set drops the heavy `_plus` benchmarks (`humaneval mbpp humaneval_cpp
+mbpp_cpp`). The intended per-model study:
+
+```bash
+bash accuracy.sh <model>            # direct baseline, all six datasets
+AGENTIC=1 bash accuracy.sh <model>  # agentic, humaneval/mbpp + both C++
+```
+
+Agentic depends on the server recognising the model's tool-call syntax
+(`TOOL_CALL_PATTERN`, default tuned for Qwen2.5-Coder) — smoke-test
+`AGENTIC=1 DATASETS=humaneval LIMIT=2` first and confirm the run actually makes
+tool calls, not just answers directly.
 
 Results and plots go to `/kaggle/working/accuracy/$RUN_TAG/` — outside the cloned
 repo, because on Kaggle only `/kaggle/working` survives the session — namespaced

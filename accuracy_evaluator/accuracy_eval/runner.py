@@ -16,7 +16,7 @@ import time
 from dataclasses import dataclass, asdict
 
 from .contract import InferenceServer, Problem, Request, last_assistant_message
-from .prompts import build_prompt, PROMPT_VERSION
+from .prompts import build_prompt, build_system_prompt, PROMPT_VERSION
 from .extract import extract_code
 from .grader import grade
 from .metrics import pass_at_k, aggregate_pass_at_k
@@ -94,12 +94,19 @@ def evaluate(
     progress: bool = False,
     progress_every: int = 25,
     timeout: float = 10.0,
+    agentic: bool = False,
 ) -> dict:
     """`timeout` is the per-sample sandbox budget. It is tunable because MBPP+'s
     generated harnesses are large (hundreds of KB of cases) and a slow machine
     can push a correct solution past the default, turning it into a false
     'timeout' — a grading artifact that varies with the runner's hardware rather
-    than with the model being graded."""
+    than with the model being graded.
+
+    `agentic` sends a per-problem system prompt (build_system_prompt) telling the
+    model to test its code with a tool before answering. This only has an effect
+    against a live server started with the matching --tools; grading is unchanged
+    — the final answer is extracted and run against the hidden tests exactly as in
+    the baseline, so the two runs are directly comparable."""
     if n_samples < 1:
         raise ValueError(f"n_samples must be >= 1, got {n_samples}")
 
@@ -119,9 +126,11 @@ def evaluate(
 
         for index, p in enumerate(problems, start=1):
             prompt = build_prompt(p)
+            system_prompt = build_system_prompt(p) if agentic else None
             c = 0
             for s in range(n_samples):
-                req = Request(prompt=prompt, generation_params={
+                req = Request(prompt=prompt, system_prompt=system_prompt,
+                              generation_params={
                     "temperature": temperature,
                     "seed": seed + s,
                     "max_tokens": max_tokens,

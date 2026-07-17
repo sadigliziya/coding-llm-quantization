@@ -26,10 +26,11 @@ from .extract import defines_entry_point
 
 PROMPT_VERSION = "v3"
 
-# How each language is named to the model, and how its fences are tagged.
+# How each language is named to the model, how its fences are tagged, and which
+# execution tool the agentic system prompt points it at.
 _LANGUAGES = {
-    "python": {"name": "Python", "fence": "python"},
-    "cpp": {"name": "C++", "fence": "cpp"},
+    "python": {"name": "Python", "fence": "python", "tool": "execute_python"},
+    "cpp": {"name": "C++", "fence": "cpp", "tool": "execute_cpp"},
 }
 
 # HumanEval-shaped: `prompt` is already code, so ask for a completion. Also the
@@ -50,6 +51,37 @@ _DESCRIPTION_INSTRUCTION = (
     "```{fence}\n{tests}\n```\n\n"
     "Return ONLY the complete function implementation, no explanation.\n"
 )
+
+
+# The agentic system prompt. Its job is to make the model TEST its code with the
+# execution tool before answering, which is the whole intervention being measured
+# (direct vs. agentic pass@1). Held identical to the baseline in every other way:
+# the user prompt (the actual task) is unchanged, so the ONLY difference between a
+# baseline and an agentic run is this system turn plus the tool being available.
+#
+# Integrity: the model is told to test against the EXAMPLES it can already see
+# (the docstring / the shown asserts), never against a hidden suite — there is no
+# hidden suite in its context to leak, and the graded tests never enter the prompt.
+_AGENTIC_SYSTEM_PROMPT = (
+    "You are an expert {language} programmer working as a coding agent. "
+    "For the function you are asked to write:\n"
+    "1. Write an implementation.\n"
+    "2. Before answering, CALL the {tool} tool to actually run it on the examples "
+    "given in the problem and check the outputs.\n"
+    "3. If any check fails, fix the code and run it again.\n"
+    "Only once your own checks pass, give the final function as your answer. "
+    "Never claim a result you have not executed with {tool}."
+)
+
+
+def build_system_prompt(problem: Problem) -> str:
+    """The agentic system prompt for this problem's language (see above).
+
+    Kept separate from build_prompt because it is optional and mode-specific: the
+    baseline sends no system prompt at all, so its behaviour is untouched.
+    """
+    lang = _LANGUAGES.get(problem.language, _LANGUAGES["python"])
+    return _AGENTIC_SYSTEM_PROMPT.format(language=lang["name"], tool=lang["tool"])
 
 
 def build_prompt(problem: Problem) -> str:

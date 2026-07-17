@@ -118,6 +118,14 @@ def parse_args() -> argparse.Namespace:
              "Default: derived from the server's echoed configuration, which for "
              "a Kaggle model input is a long filesystem path.",
     )
+    p.add_argument(
+        "--agentic", action="store_true",
+        help="Agentic mode: instruct the model (via a system prompt) to test its "
+             "code with execute_python / execute_cpp before answering. Requires "
+             "the server to be started WITH the matching --tools (accuracy.sh's "
+             "AGENTIC=1 does both). Use a distinct --config-id so it does not "
+             "collide with the baseline in the plots.",
+    )
     return p.parse_args()
 
 
@@ -147,6 +155,11 @@ def main() -> None:
 
     print(f"Dataset source policy: {source_policy()} "
           f"(set $ACCURACY_DATASET_SOURCE=strict to refuse the offline fallback)")
+    if args.agentic:
+        print("AGENTIC mode: the model is instructed to test its code with "
+              "execute_python/execute_cpp before answering. The server MUST have "
+              "been started with the matching --tools, or this just runs the "
+              "baseline with an unused system prompt.")
 
     # Datasets and the compiler are checked BEFORE waiting on the server, so a
     # misconfigured run fails in seconds instead of after a multi-minute model
@@ -179,10 +192,12 @@ def main() -> None:
         max_tokens=args.max_tokens,
         progress=True,
         timeout=args.timeout,
+        agentic=args.agentic,
     )
 
-    label = ("live pass@1" if args.n_samples == 1
-             else f"live pass@k (n={args.n_samples}, T={args.temperature})")
+    mode = "agentic " if args.agentic else ""
+    label = (f"live {mode}pass@1" if args.n_samples == 1
+             else f"live {mode}pass@k (n={args.n_samples}, T={args.temperature})")
     show(label, result)
     print(f"\nPer-problem results written to {args.out}")
 

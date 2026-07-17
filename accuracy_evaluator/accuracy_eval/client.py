@@ -64,6 +64,10 @@ class LiveInferenceServer:
             "prompt": request.prompt,
             "generation_params": self._to_server_params(request.generation_params),
         }
+        # Forward the system prompt only when set: the server rejects a blank one,
+        # and omitting the field (baseline) must leave behaviour unchanged.
+        if request.system_prompt:
+            payload["system_prompt"] = request.system_prompt
         try:
             resp = requests.post(
                 f"{self.base_url}/generate",
