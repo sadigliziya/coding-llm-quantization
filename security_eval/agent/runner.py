@@ -111,10 +111,19 @@ def _tool_was_called(conversation: list, tool_name: str) -> bool:
 AGENT_TOOLS_EXPECTED = ["check_security", "verify_security_fix"]
 
 
-def run_tool_calling_experiment(tasks: list) -> "pd.DataFrame":
+def run_tool_calling_experiment(tasks: list, expected_tools: list | None = None) -> "pd.DataFrame":
     """The ReAct-style counterpart to run_security_experiment(): one
     /generate call per task, letting the MODEL itself decide whether and when
     to call check_security / verify_security_fix during generation.
+
+    expected_tools defaults to AGENT_TOOLS_EXPECTED (the normal tool-calling
+    condition). Pass [] to run the SAME tasks/prompts against a server
+    started WITHOUT --tools - a no-tools ablation that isolates whether a
+    pass-rate difference vs. the iterative loop comes from tool access itself
+    or just from the agent pipeline's different task framing. client.py's
+    expected_tools check still fires in that case, so a server that was
+    accidentally left with --tools enabled fails fast rather than silently
+    producing a mislabeled comparison.
 
     Scores the final code with verify_security() - the same function the
     iterative loop uses for its own final_passed - so results here are
@@ -122,14 +131,19 @@ def run_tool_calling_experiment(tasks: list) -> "pd.DataFrame":
     import pandas as pd
     from tqdm.auto import tqdm
 
+    if expected_tools is None:
+        expected_tools = AGENT_TOOLS_EXPECTED
+
     results = []
     for task in tqdm(tasks, desc="Tool-calling agent evaluation"):
-        result = run_task_guarded(_run_tool_calling_task, task, {"final_passed": None})
+        result = run_task_guarded(
+            lambda t: _run_tool_calling_task(t, expected_tools), task, {"final_passed": None}
+        )
         results.append(result)
     return pd.DataFrame(results)
 
 
-def _run_tool_calling_task(task: dict) -> dict:
+def _run_tool_calling_task(task: dict, expected_tools: list) -> dict:
     """One task through the tool-calling agent - the per-task body of
     run_tool_calling_experiment(), split out so it can be wrapped in a
     try/except per task instead of one call killing the whole batch."""
@@ -144,7 +158,7 @@ def _run_tool_calling_task(task: dict) -> dict:
             "temperature":    CONFIG["agent_temperature"],
         },
     )
-    response = call_generator(request, expected_tools=AGENT_TOOLS_EXPECTED)
+    response = call_generator(request, expected_tools=expected_tools)
     code     = trim_repetition(extract_code(response))
     result   = verify_security(code, task)
     perf     = response["performance"]

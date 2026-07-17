@@ -168,7 +168,7 @@ def test_main_runs_dataset_derived_section_without_a_live_server(monkeypatch, tm
 
     monkeypatch.setattr(runner_mod, "call_generator", fake_call_generator)
 
-    ragent.main()
+    ragent.main(argv=[])
 
     agent_benchmark_csv = tmp_path / "results" / "results_security_agent_benchmark.csv"
     assert agent_benchmark_csv.exists()
@@ -208,7 +208,7 @@ def test_dataset_section_scans_the_full_pool_not_just_a_small_default(monkeypatc
 
     monkeypatch.setattr(ragent, "select_calibrated_benchmark_samples", spy)
 
-    ragent.main()
+    ragent.main(argv=[])
 
     assert len(seen_calls) == 3
     assert all(dataset_len == max_scan for dataset_len, max_scan in seen_calls)
@@ -237,7 +237,7 @@ def test_reads_iterative_results_from_sibling_iterative_directory(monkeypatch, t
         "performance": {"latency_seconds": 0.1, "model_calls": 1, "tool_calls": 0},
     })
 
-    ragent.main()
+    ragent.main(argv=[])
 
     # Mode A plot always runs once results_security.csv exists. Mode B's
     # plot is skipped here (no results_security_dataset_repair.csv in this
@@ -301,7 +301,7 @@ def test_main_does_not_crash_on_empty_dataset_repair_cpp_csv(monkeypatch, tmp_pa
         "performance": {"latency_seconds": 0.1, "model_calls": 1, "tool_calls": 0},
     })
 
-    ragent.main()  # must not raise
+    ragent.main(argv=[])  # must not raise
 
     assert (tmp_path / "plots" / "agent_manual_comparison_plot.png").exists()
     assert not (tmp_path / "plots" / "agent_dataset_repair_comparison_cpp_plot.png").exists()
