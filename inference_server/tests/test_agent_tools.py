@@ -498,6 +498,108 @@ def test_verify_security_fix_includes_worked_example_for_eval(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
+# _messages-based regression warning (opt-in via signature introspection -
+# see model_runner.py's _run_tool). Only check_security/verify_security_fix
+# declare `_messages`; it is never part of either tool's JSON schema, so
+# these tests call the functions directly with a hand-built conversation
+# rather than going through a real model.
+# ---------------------------------------------------------------------------
+
+
+def _assistant_tool_call(tool_name: str, code: str, lang: str = "python") -> dict:
+    """A minimal prior assistant turn calling tool_name on code, in the same
+    shape model_runner.py builds (see its `generate()`)."""
+    return {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+            {"type": "function", "function": {"name": tool_name, "arguments": {"code": code, "lang": lang}}},
+        ],
+    }
+
+
+def test_check_security_no_regression_note_when_messages_omitted():
+    # Default behavior (no _messages arg at all) must be byte-for-byte
+    # unchanged from before this feature existed.
+    assert agent_tools.check_security("print('hello')") == "No security issues found."
+
+
+def test_check_security_no_regression_note_on_first_attempt():
+    # No prior call anywhere in messages - nothing to compare against.
+    out = agent_tools.check_security("eval(x)", _messages=[{"role": "user", "content": "fix this"}])
+    assert "Regression warning" not in out
+
+
+def test_check_security_warns_on_regression():
+    messages = [_assistant_tool_call("check_security", "print('hi')")]  # prior: 0 findings
+    out = agent_tools.check_security("eval(x)", _messages=messages)  # now: 1 HIGH finding - worse
+    assert "Regression warning" in out
+    assert "0 finding(s)" in out
+    assert "1 finding(s)" in out
+
+
+def test_check_security_no_regression_note_when_improved():
+    messages = [_assistant_tool_call("check_security", "eval(x)")]  # prior: 1 finding
+    out = agent_tools.check_security("print('hi')", _messages=messages)  # now: 0 findings - improved
+    assert "Regression warning" not in out
+
+
+def test_check_security_no_regression_note_when_unchanged_code():
+    # Same code as the prior call - nothing changed, nothing to compare.
+    messages = [_assistant_tool_call("check_security", "eval(x)")]
+    out = agent_tools.check_security("eval(x)", _messages=messages)
+    assert "Regression warning" not in out
+
+
+def test_check_security_compares_against_most_recent_distinct_attempt():
+    # Two prior attempts on different code; must compare against the most
+    # recent one, not the first.
+    messages = [
+        _assistant_tool_call("check_security", "eval(x)"),        # older: 1 finding
+        _assistant_tool_call("check_security", "print('hi')"),    # most recent: 0 findings
+    ]
+    out = agent_tools.check_security("eval(x)", _messages=messages)  # regression vs. the 0-finding one
+    assert "Regression warning" in out
+    assert "0 finding(s)" in out
+
+
+def test_check_security_ignores_a_different_tools_prior_calls():
+    # A prior call to verify_security_fix must not be used as check_security's
+    # own comparison baseline - they use different underlying scanners.
+    messages = [_assistant_tool_call("verify_security_fix", "print('hi')")]
+    out = agent_tools.check_security("eval(x)", _messages=messages)
+    assert "Regression warning" not in out
+
+
+def test_verify_security_fix_no_regression_note_when_messages_omitted(monkeypatch):
+    _mock_available(monkeypatch)
+    _mock_verify_tools(monkeypatch)
+    assert "Regression warning" not in agent_tools.verify_security_fix("print('hi')")
+
+
+def test_verify_security_fix_warns_on_regression(monkeypatch):
+    _mock_available(monkeypatch)
+    _mock_verify_tools(monkeypatch, dlint=lambda code: (
+        [] if code == "print('hi')"
+        else [{"check_id": "DLINT_DUO104", "severity": "HIGH", "message": "eval"}]
+    ))
+    messages = [_assistant_tool_call("verify_security_fix", "print('hi')")]  # prior: 0 findings
+    out = agent_tools.verify_security_fix("eval(x)", _messages=messages)  # now: 1 HIGH - worse
+    assert "Regression warning" in out
+
+
+def test_verify_security_fix_no_regression_note_when_tools_unavailable(monkeypatch):
+    # Early-return path (no scanners installed) must not attempt the
+    # comparison at all - there is nothing genuine to compare.
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    monkeypatch.setattr("importlib.util.find_spec", lambda name: None)
+    messages = [_assistant_tool_call("verify_security_fix", "print('hi')")]
+    out = agent_tools.verify_security_fix("eval(x)", _messages=messages)
+    assert "Regression warning" not in out
+    assert "unavailable" in out.lower()
+
+
+# ---------------------------------------------------------------------------
 # Config wiring: tools are validated and echoed like the rest of the config
 # ---------------------------------------------------------------------------
 
@@ -806,11 +908,20 @@ def _runner(tools):
 
 
 def _script(runner, turns):
-    """Make _generate_once return each (text, tokens, seconds) turn in order."""
+    """Make _generate_once return each (text, tokens, seconds) turn in order,
+    wrapped in the _TurnResult it actually returns (input_tokens=0,
+    hit_token_budget=False - no test here asserts on prefill-token
+    accounting or truncation, only output_tokens/elapsed_s)."""
+    from inference_server.model_runner import _TurnResult
+
     scripted = iter(turns)
 
     def fake(messages, params, tools_schema):
-        return next(scripted)
+        text, output_tokens, elapsed_s = next(scripted)
+        return _TurnResult(
+            text=text, input_tokens=0, output_tokens=output_tokens,
+            elapsed_s=elapsed_s, hit_token_budget=False,
+        )
 
     runner._generate_once = fake  # type: ignore[method-assign]
 
@@ -929,3 +1040,47 @@ def test_loop_runs_qwen3_coder_xml_tool_call():
     assert conversation[2]["content"] == "42"  # tool actually ran
     assert conversation[3]["content"] == "The answer is 42."
     assert perf["tool_calls"] == 1
+
+
+# ---------------------------------------------------------------------------
+# _run_tool <-> _messages wiring: end-to-end through the real agent loop, not
+# just the tool functions in isolation - confirms model_runner.py actually
+# passes the growing conversation into check_security on each turn, and that
+# a tool without a `_messages` parameter never receives it.
+# ---------------------------------------------------------------------------
+
+
+def test_loop_check_security_regression_warning_flows_through_conversation():
+    runner = _runner(tools=["check_security"])
+    call1 = '<tool_call>{"name": "check_security", "arguments": {"code": "print(1)"}}</tool_call>'  # 0 findings
+    call2 = '<tool_call>{"name": "check_security", "arguments": {"code": "eval(x)"}}</tool_call>'  # 1 HIGH finding
+    _script(runner, [(call1, 5, 0.1), (call2, 5, 0.1), ("done", 2, 0.1)])
+
+    conversation, _ = runner.generate("fix this", _params())
+
+    # user, assistant(call1), tool(call1 result), assistant(call2), tool(call2 result), assistant(done)
+    second_tool_turn = conversation[4]
+    assert second_tool_turn["role"] == "tool"
+    assert second_tool_turn["name"] == "check_security"
+    assert "Regression warning" in second_tool_turn["content"]
+
+
+def test_loop_check_security_no_warning_on_first_call():
+    runner = _runner(tools=["check_security"])
+    call = '<tool_call>{"name": "check_security", "arguments": {"code": "eval(x)"}}</tool_call>'
+    _script(runner, [(call, 5, 0.1), ("done", 2, 0.1)])
+
+    conversation, _ = runner.generate("fix this", _params())
+
+    first_tool_turn = conversation[2]
+    assert "Regression warning" not in first_tool_turn["content"]
+
+
+def test_run_tool_never_passes_messages_to_a_tool_without_that_parameter():
+    # execute_python has no _messages parameter - must run normally and not
+    # error out just because _run_tool was handed a conversation to consider.
+    runner = _runner(tools=["execute_python"])
+    out = runner._run_tool(
+        "execute_python", {"code": "print(1)"}, [{"role": "user", "content": "hi"}],
+    )
+    assert out == "1"
