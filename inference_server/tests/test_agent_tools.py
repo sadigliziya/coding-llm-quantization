@@ -538,6 +538,27 @@ def test_check_security_warns_on_regression():
     assert "1 finding(s)" in out
 
 
+def test_check_security_kill_switch_disables_regression_notes(monkeypatch):
+    # AGENT_DISABLE_REGRESSION_NOTES=1 must suppress the note even on a real
+    # regression - used to run a controlled A/B comparison without
+    # re-installing dependencies between runs (see _prior_call_code's
+    # docstring for why that matters).
+    monkeypatch.setenv("AGENT_DISABLE_REGRESSION_NOTES", "1")
+    messages = [_assistant_tool_call("check_security", "print('hi')")]
+    out = agent_tools.check_security("eval(x)", _messages=messages)
+    assert "Regression warning" not in out
+
+
+def test_check_security_kill_switch_only_matches_exact_value(monkeypatch):
+    # Any other value (typo, "true", "0") must NOT disable the feature -
+    # only the exact string "1" does, so a stray env var doesn't silently
+    # kill the feature.
+    monkeypatch.setenv("AGENT_DISABLE_REGRESSION_NOTES", "true")
+    messages = [_assistant_tool_call("check_security", "print('hi')")]
+    out = agent_tools.check_security("eval(x)", _messages=messages)
+    assert "Regression warning" in out
+
+
 def test_check_security_no_regression_note_when_improved():
     messages = [_assistant_tool_call("check_security", "eval(x)")]  # prior: 1 finding
     out = agent_tools.check_security("print('hi')", _messages=messages)  # now: 0 findings - improved

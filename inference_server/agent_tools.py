@@ -249,7 +249,19 @@ def _prior_call_code(messages: Optional[List[Dict]], tool_name: str, current_cod
     changed, nothing to compare). Walks backward so a model that calls the
     same tool many times is compared against its most recent distinct
     attempt, not its first one.
+
+    Kill switch: AGENT_DISABLE_REGRESSION_NOTES=1 makes this always return
+    None, so a controlled A/B comparison can be run with vs. without this
+    feature WITHOUT re-installing dependencies between runs (a git checkout
+    of an older commit would re-trigger security.sh's unpinned `pip install
+    gptqmodel optimum`, which can silently resolve to a different
+    transformers version and confound the comparison - this env var keeps
+    the exact same installed environment for both runs, so any pass-rate
+    difference is attributable to the feature itself, not pip's dependency
+    resolution).
     """
+    if os.environ.get("AGENT_DISABLE_REGRESSION_NOTES") == "1":
+        return None
     if not messages:
         return None
     for turn in reversed(messages):
