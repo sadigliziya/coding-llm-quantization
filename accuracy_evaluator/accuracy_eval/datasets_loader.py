@@ -85,9 +85,32 @@ def _load_rows(hf_name: str, hf_config: str | None, split: str, sample_file: str
         return _read_jsonl(os.path.join(_DATA_DIR, sample_file)), SOURCE_BUNDLED
 
 
+_CHECK_DEF_RE = re.compile(r"^\s*def\s+check\s*\(", re.MULTILINE)
+_CHECK_CALL_RE = re.compile(r"^\s*check\s*\(", re.MULTILINE)
+
+
+def _ensure_check_invoked(test_code: str, entry_point: str) -> str:
+    """Append `check(<entry_point>)` when the harness only DEFINES check().
+
+    HumanEval and HumanEval+ ship a `test` field that defines
+    ``def check(candidate): assert ...`` but never calls it — the reference
+    harness appends the call itself. Without this, the graded program merely
+    defines a function and exits 0, so EVERY sample is scored `passed`,
+    correct or not: measured live, `def f(*a, **k): return None` passed all
+    164 HumanEval and all 164 HumanEval+ problems.
+
+    Idempotent: a harness that already invokes check (or that has no check at
+    all, e.g. MBPP's bare asserts) is returned unchanged.
+    """
+    if _CHECK_DEF_RE.search(test_code) and not _CHECK_CALL_RE.search(test_code):
+        return test_code.rstrip() + f"\n\ncheck({entry_point})\n"
+    return test_code
+
+
 def _normalize_humaneval_rows(rows: list[dict[str, Any]], dataset: str) -> list[Problem]:
-    """HumanEval-shaped rows: prompt is a signature+docstring, `test` already
-    ends by calling check(entry_point). Shared by HumanEval and HumanEval+."""
+    """HumanEval-shaped rows: prompt is a signature+docstring, `test` defines a
+    check(candidate) harness that _ensure_check_invoked makes executable.
+    Shared by HumanEval and HumanEval+."""
     return [
         Problem(
             task_id=r["task_id"],
@@ -95,7 +118,7 @@ def _normalize_humaneval_rows(rows: list[dict[str, Any]], dataset: str) -> list[
             language="python",
             prompt=r["prompt"],
             entry_point=r["entry_point"],
-            test_code=r["test"],
+            test_code=_ensure_check_invoked(r["test"], r["entry_point"]),
             canonical_solution=r.get("canonical_solution", ""),
         )
         for r in rows

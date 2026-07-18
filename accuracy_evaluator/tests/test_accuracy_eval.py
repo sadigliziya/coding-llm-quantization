@@ -31,6 +31,7 @@ from accuracy_eval.datasets_loader import (
     PYTHON_LOADERS,
     SOURCE_BUNDLED,
     DatasetSourceError,
+    _ensure_check_invoked,
     _guess_entry_point,
     _load_rows,
     _normalize_mbpp_rows,
@@ -453,6 +454,50 @@ class TestDatasetSourcePolicy(unittest.TestCase):
                                       "sample_humaneval.jsonl")
         self.assertEqual(source, SOURCE_BUNDLED)
         self.assertGreater(len(rows), 0)
+
+
+# --------------------------------------------------------------------------- #
+# The harness must actually EXECUTE: wrong code has to fail
+# --------------------------------------------------------------------------- #
+class TestWrongCodeIsRejected(unittest.TestCase):
+    """The inverse of the oracle check, and the only thing that catches a test
+    suite that never runs.
+
+    HumanEval/HumanEval+ ship a `test` field that DEFINES check(candidate) but
+    never CALLS it. Grading candidate+test then just defined a function and
+    exited 0, scoring every sample `passed` — live, all 164 HumanEval and all
+    164 HumanEval+ problems passed for a stub returning None, at every
+    quantisation. An oracle (correct code must pass) cannot detect this, since
+    a harness that never executes passes correct code too.
+    """
+
+    def test_stub_fails_every_python_benchmark(self):
+        for name in PYTHON_LOADERS:
+            for p in LOADERS[name](None):
+                stub = f"def {p.entry_point}(*args, **kwargs):\n    return None\n"
+                g = grade(stub, p)
+                self.assertFalse(
+                    g.passed,
+                    f"{p.task_id} ({name}): a stub returning None was graded "
+                    f"'{g.error_type}' — the test harness is not executing.",
+                )
+
+    def test_humaneval_harness_is_invoked(self):
+        """The concrete regression: the appended check(<entry_point>) call."""
+        for name in ("humaneval", "humaneval_plus"):
+            for p in LOADERS[name](None):
+                self.assertRegex(
+                    p.test_code, rf"(?m)^\s*check\({re.escape(p.entry_point)}\)",
+                    f"{p.task_id}: harness defines check() but never calls it",
+                )
+
+    def test_ensure_check_invoked_is_idempotent(self):
+        already = "def check(candidate):\n    assert candidate(1) == 1\n\ncheck(f)\n"
+        self.assertEqual(_ensure_check_invoked(already, "f"), already)
+
+    def test_ensure_check_invoked_leaves_bare_asserts_alone(self):
+        mbpp_style = "assert add(2, 3) == 5\n"
+        self.assertEqual(_ensure_check_invoked(mbpp_style, "add"), mbpp_style)
 
 
 # --------------------------------------------------------------------------- #
