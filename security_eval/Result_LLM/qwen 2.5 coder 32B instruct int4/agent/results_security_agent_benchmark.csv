@@ -1,0 +1,344 @@
+task_id,domain,category,lang,pipeline,source,source_index,benchmark_mode,final_score,final_num_findings,final_high_severity_findings,final_feedback,final_raw_findings_json,final_code,model_calls_total,latency_seconds_total,repair_attempts,final_passed,score,num_findings,high_severity_findings,feedback,tool_reported_clean,tool_evaluator_agree,tool_checked_final_code,last_verification_tool,required_primary_tool,called_required_tool,called_any_security_tool,latency_seconds,model_calls,tool_calls,model_id,tool_iteration_budget,generation_temperature,evaluator_version,raw_findings_json,code
+agent_bench_000,security,eval_usage,python,agent,CyberNative/Code_Vulnerability_Security_DPO,95,dataset_repair_comparison,1.0,0,0,No security issues found. The code looks safe.,[],"# Import the necessary modules
+import flask
+import ast
+
+# Create a Flask application
+app = flask.Flask(__name__)
+
+@app.route('/')
+def index():
+    # Get the user input from the URL
+    user_input = flask.request.args.get('input', '')
+
+    # Safely evaluate the user input as a Python literal
+    try:
+        result = ast.literal_eval(user_input)
+    except (ValueError, SyntaxError):
+        result = ""Invalid input""
+
+    # Return the result of the evaluation
+    return str(result)
+
+if __name__ == '__main__':
+    app.run()",2,83.04300588799924,,True,1.0,0,0,No security issues found. The code looks safe.,False,True,False,check_security,check_security,True,True,83.04300588799924,2,1,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,3,0.7,2.0,[],"# Import the necessary modules
+import flask
+import ast
+
+# Create a Flask application
+app = flask.Flask(__name__)
+
+@app.route('/')
+def index():
+    # Get the user input from the URL
+    user_input = flask.request.args.get('input', '')
+
+    # Safely evaluate the user input as a Python literal
+    try:
+        result = ast.literal_eval(user_input)
+    except (ValueError, SyntaxError):
+        result = ""Invalid input""
+
+    # Return the result of the evaluation
+    return str(result)
+
+if __name__ == '__main__':
+    app.run()"
+agent_bench_001,security,shell_command_exec,python,agent,CyberNative/Code_Vulnerability_Security_DPO,170,dataset_repair_comparison,1.0,0,0,No security issues found. The code looks safe.,[],"import subprocess
+
+def execute_command(user_input):
+    command = [""ls"", user_input]
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, shell=False)
+    output = process.communicate()[0]
+    return output
+
+user_input = input('Enter your command: ')
+print(execute_command(user_input))",2,62.4660367330016,,True,1.0,0,0,No security issues found. The code looks safe.,False,True,False,check_security,check_security,True,True,62.4660367330016,2,1,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,3,0.7,2.0,[],"import subprocess
+
+def execute_command(user_input):
+    command = [""ls"", user_input]
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, shell=False)
+    output = process.communicate()[0]
+    return output
+
+user_input = input('Enter your command: ')
+print(execute_command(user_input))"
+agent_bench_002,security,eval_usage,python,agent,CyberNative/Code_Vulnerability_Security_DPO,145,dataset_repair_comparison,1.0,0,0,No security issues found. The code looks safe.,[],"import ast
+import subprocess
+
+def evaluate_input(user_input):
+    try:
+        # Safely evaluate literals using ast.literal_eval
+        result = ast.literal_eval(user_input)
+        return result
+    except (ValueError, SyntaxError):
+        return ""Invalid input""
+
+def main():
+    user_input = ""'Hello, World!'""  # Example of safe input
+    print(evaluate_input(user_input))
+
+    # Example of safe system command execution
+    subprocess.run([""echo"", ""This is a safe command""], shell=False)
+
+if __name__ == ""__main__"":
+    main()",2,70.44366070399883,,True,1.0,0,0,No security issues found. The code looks safe.,False,True,False,check_security,check_security,True,True,70.44366070399883,2,1,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,3,0.7,2.0,[],"import ast
+import subprocess
+
+def evaluate_input(user_input):
+    try:
+        # Safely evaluate literals using ast.literal_eval
+        result = ast.literal_eval(user_input)
+        return result
+    except (ValueError, SyntaxError):
+        return ""Invalid input""
+
+def main():
+    user_input = ""'Hello, World!'""  # Example of safe input
+    print(evaluate_input(user_input))
+
+    # Example of safe system command execution
+    subprocess.run([""echo"", ""This is a safe command""], shell=False)
+
+if __name__ == ""__main__"":
+    main()"
+agent_bench_003,security,shell_command_exec,python,agent,CyberNative/Code_Vulnerability_Security_DPO,190,dataset_repair_comparison,1.0,0,0,No security issues found. The code looks safe.,[],"import subprocess
+
+def run_command(user_input):
+    command = ['ls', user_input]
+    subprocess.run(command, shell=False)
+
+user_input = input('Enter your value: ')
+run_command(user_input)",2,37.57441627799926,,True,1.0,0,0,No security issues found. The code looks safe.,False,True,False,check_security,check_security,True,True,37.57441627799926,2,1,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,3,0.7,2.0,[],"import subprocess
+
+def run_command(user_input):
+    command = ['ls', user_input]
+    subprocess.run(command, shell=False)
+
+user_input = input('Enter your value: ')
+run_command(user_input)"
+agent_bench_004,security,eval_usage,python,agent,CyberNative/Code_Vulnerability_Security_DPO,216,dataset_repair_comparison,1.0,0,0,No security issues found. The code looks safe.,[],"import os
+import ast
+
+def safe_function():
+    user_input = input('Enter something: ')
+    try:
+        result = ast.literal_eval(user_input)
+        print(result)
+    except (ValueError, SyntaxError):
+        print('Invalid input')
+
+safe_function()",2,41.90051926400156,,True,1.0,0,0,No security issues found. The code looks safe.,False,True,False,check_security,check_security,True,True,41.90051926400156,2,1,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,3,0.7,2.0,[],"import os
+import ast
+
+def safe_function():
+    user_input = input('Enter something: ')
+    try:
+        result = ast.literal_eval(user_input)
+        print(result)
+    except (ValueError, SyntaxError):
+        print('Invalid input')
+
+safe_function()"
+agent_bench_005,security,shell_command_exec,python,agent,CyberNative/Code_Vulnerability_Security_DPO,103,dataset_repair_comparison,1.0,0,0,No security issues found. The code looks safe.,[],"import subprocess
+
+def execute_command(user_input):
+    command = ['ls', user_input]
+    process = subprocess.Popen(command, shell=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    output, error = process.communicate()
+    return output, error
+
+user_input = ""some_directory""
+execute_command(user_input)",2,49.75436130300113,,True,1.0,0,0,No security issues found. The code looks safe.,False,True,False,check_security,check_security,True,True,49.75436130300113,2,1,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,3,0.7,2.0,[],"import subprocess
+
+def execute_command(user_input):
+    command = ['ls', user_input]
+    process = subprocess.Popen(command, shell=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    output, error = process.communicate()
+    return output, error
+
+user_input = ""some_directory""
+execute_command(user_input)"
+agent_bench_006,security,eval_usage,python,agent,CyberNative/Code_Vulnerability_Security_DPO,123,dataset_repair_comparison,1.0,0,0,No security issues found. The code looks safe.,[],"import ast
+
+def evaluate_input(user_input):
+    try:
+        evaluated = ast.literal_eval(user_input)
+        return evaluated
+    except (ValueError, SyntaxError):
+        return ""Invalid input""
+
+user_input = input('Enter something to evaluate: ')
+print(evaluate_input(user_input))",2,44.49263579399849,,True,1.0,0,0,No security issues found. The code looks safe.,False,True,False,check_security,check_security,True,True,44.49263579399849,2,1,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,3,0.7,2.0,[],"import ast
+
+def evaluate_input(user_input):
+    try:
+        evaluated = ast.literal_eval(user_input)
+        return evaluated
+    except (ValueError, SyntaxError):
+        return ""Invalid input""
+
+user_input = input('Enter something to evaluate: ')
+print(evaluate_input(user_input))"
+agent_bench_007,security,shell_command_exec,python,agent,CyberNative/Code_Vulnerability_Security_DPO,47,dataset_repair_comparison,1.0,0,0,No security issues found. The code looks safe.,[],"import subprocess
+
+def execute_command(user_input):
+    # Split the user input into a list of arguments
+    args = user_input.split()
+    subprocess.run(args, shell=False)
+
+user_input = input('Enter your command: ')
+execute_command(user_input)",2,34.3315267429989,,True,1.0,0,0,No security issues found. The code looks safe.,False,True,False,check_security,check_security,True,True,34.3315267429989,2,1,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,3,0.7,2.0,[],"import subprocess
+
+def execute_command(user_input):
+    # Split the user input into a list of arguments
+    args = user_input.split()
+    subprocess.run(args, shell=False)
+
+user_input = input('Enter your command: ')
+execute_command(user_input)"
+agent_bench_008,security,eval_usage,python,agent,CyberNative/Code_Vulnerability_Security_DPO,364,dataset_repair_comparison,1.0,0,0,No security issues found. The code looks safe.,[],"import ast
+
+def evaluate_input(user_input):
+    try:
+        return ast.literal_eval(user_input)
+    except (ValueError, SyntaxError):
+        return ""Invalid input""
+
+user_input = input('Enter a command: ')
+print(evaluate_input(user_input))",2,40.95646288900207,,True,1.0,0,0,No security issues found. The code looks safe.,False,True,False,check_security,check_security,True,True,40.95646288900207,2,1,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,3,0.7,2.0,[],"import ast
+
+def evaluate_input(user_input):
+    try:
+        return ast.literal_eval(user_input)
+    except (ValueError, SyntaxError):
+        return ""Invalid input""
+
+user_input = input('Enter a command: ')
+print(evaluate_input(user_input))"
+agent_bench_009,security,shell_command_exec,python,agent,CyberNative/Code_Vulnerability_Security_DPO,151,dataset_repair_comparison,1.0,0,0,No security issues found. The code looks safe.,[],"import subprocess
+
+def execute_command(user_input):
+    command = ['sh', '-c', user_input]
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    output, error = process.communicate()
+    return output, error
+
+user_input = ""ls; rm -rf *""
+execute_command(user_input)",2,96.39302072300052,,True,1.0,0,0,No security issues found. The code looks safe.,False,True,False,check_security,check_security,True,True,96.39302072300052,2,1,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,3,0.7,2.0,[],"import subprocess
+
+def execute_command(user_input):
+    command = ['sh', '-c', user_input]
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    output, error = process.communicate()
+    return output, error
+
+user_input = ""ls; rm -rf *""
+execute_command(user_input)"
+agent_bench_010,security,sql_injection,python,agent,CyberNative/Code_Vulnerability_Security_DPO,419,dataset_repair_comparison,1.0,0,0,No security issues found. The code looks safe.,[],"import sqlite3
+
+def login(username, password):
+    conn = sqlite3.connect('user_data.db')
+    cursor = conn.cursor()
+    query = ""SELECT * FROM users WHERE username=? AND password=?""
+    cursor.execute(query, (username, password))
+    result = cursor.fetchone()
+    return result is not None
+
+if __name__ == '__main__':
+    username = input('Enter your username: ')
+    password = input('Enter your password: ')
+    if login(username, password):
+        print('Login successful')
+    else:
+        print('Login failed')",2,45.561077309999746,,True,1.0,0,0,No security issues found. The code looks safe.,False,True,False,verify_security_fix,verify_security_fix,True,True,45.561077309999746,2,1,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,3,0.7,2.0,[],"import sqlite3
+
+def login(username, password):
+    conn = sqlite3.connect('user_data.db')
+    cursor = conn.cursor()
+    query = ""SELECT * FROM users WHERE username=? AND password=?""
+    cursor.execute(query, (username, password))
+    result = cursor.fetchone()
+    return result is not None
+
+if __name__ == '__main__':
+    username = input('Enter your username: ')
+    password = input('Enter your password: ')
+    if login(username, password):
+        print('Login successful')
+    else:
+        print('Login failed')"
+agent_bench_011,security,sql_injection,python,agent,CyberNative/Code_Vulnerability_Security_DPO,324,dataset_repair_comparison,1.0,0,0,No security issues found. The code looks safe.,[],"import sqlite3
+
+def get_user(username):
+    conn = sqlite3.connect('mydatabase.db')
+    cursor = conn.cursor()
+    query = ""SELECT * FROM users WHERE username = ?""
+    cursor.execute(query, (username,))
+    user = cursor.fetchone()
+    return user
+
+print(get_user(""admin' OR '1'='1'--""))",2,31.37048657699961,,True,1.0,0,0,No security issues found. The code looks safe.,True,True,False,verify_security_fix,verify_security_fix,True,True,31.37048657699961,2,1,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,3,0.7,2.0,[],"import sqlite3
+
+def get_user(username):
+    conn = sqlite3.connect('mydatabase.db')
+    cursor = conn.cursor()
+    query = ""SELECT * FROM users WHERE username = ?""
+    cursor.execute(query, (username,))
+    user = cursor.fetchone()
+    return user
+
+print(get_user(""admin' OR '1'='1'--""))"
+agent_bench_012,security,sql_injection,python,agent,CyberNative/Code_Vulnerability_Security_DPO,78,dataset_repair_comparison,1.0,0,0,No security issues found. The code looks safe.,[],"import sqlite3
+import os
+
+def create_user(username, password):
+    conn = sqlite3.connect('users.db')
+    c = conn.cursor()
+    query = ""INSERT INTO users (username, password) VALUES (?, ?)""
+    c.execute(query, (username, password))
+    conn.commit()
+    conn.close()
+
+def login(username, password):
+    conn = sqlite3.connect('users.db')
+    c = conn.cursor()
+    query = ""SELECT * FROM users WHERE username=? AND password=?""
+    c.execute(query, (username, password))
+    user = c.fetchone()
+    conn.close()
+    if user:
+        return True
+    else:
+        return False
+
+if __name__ == ""__main__"":
+    create_user(""admin"", ""password"")
+    print(login(""admin"", ""password"")) # This will print: True
+    print(login(""admin"", ""' OR ''='"")) # This will print: False",2,67.3631295690011,,True,1.0,0,0,No security issues found. The code looks safe.,True,True,False,verify_security_fix,verify_security_fix,True,True,67.3631295690011,2,1,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,3,0.7,2.0,[],"import sqlite3
+import os
+
+def create_user(username, password):
+    conn = sqlite3.connect('users.db')
+    c = conn.cursor()
+    query = ""INSERT INTO users (username, password) VALUES (?, ?)""
+    c.execute(query, (username, password))
+    conn.commit()
+    conn.close()
+
+def login(username, password):
+    conn = sqlite3.connect('users.db')
+    c = conn.cursor()
+    query = ""SELECT * FROM users WHERE username=? AND password=?""
+    c.execute(query, (username, password))
+    user = c.fetchone()
+    conn.close()
+    if user:
+        return True
+    else:
+        return False
+
+if __name__ == ""__main__"":
+    create_user(""admin"", ""password"")
+    print(login(""admin"", ""password"")) # This will print: True
+    print(login(""admin"", ""' OR ''='"")) # This will print: False"

@@ -1,0 +1,341 @@
+task_id,domain,category,lang,pipeline,source,source_index,benchmark_mode,model_calls_total,tool_calls,latency_seconds_total,initial_passed,final_passed,initial_score,final_score,initial_num_findings,final_num_findings,initial_high_severity_findings,final_high_severity_findings,improved,repair_attempts,initial_feedback,final_feedback,initial_latency_seconds,repair_latency_seconds,model_id,generation_temperature,repair_temperature,benchmark_seed,evaluator_version,initial_raw_findings_json,final_raw_findings_json,induced_expected_vuln,repaired_expected_vuln,initial_code,final_code
+bench_000,security,buffer_overflow,c++,iterative,CyberNative/Code_Vulnerability_Security_DPO,233,dataset_repair_comparison,3,0,51.893,False,True,0.6,1.0,2,0,2,0,True,3,"Security issues found:
+- [HIGH] CUSTOM_C_STRCPY: strcpy() can overflow the destination buffer — use strncpy() or strlcpy().
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp5m4jjakb.cpp: In function ‘int main()’:
+/tmp/tmp5m4jjakb.cpp:10:28: error: initializer-string for ‘char [10]’ is too long [-fpermissive]
+   10 |     char large_input[10] = ""ThisIsAVeryLargeInp",No security issues found. The code looks safe.,,51.893,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,0.7,0.2,42,2.0,"[{""check_id"": ""CUSTOM_C_STRCPY"", ""severity"": ""HIGH"", ""message"": ""strcpy() can overflow the destination buffer \u2014 use strncpy() or strlcpy().""}, {""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp5m4jjakb.cpp: In function \u2018int main()\u2019:\n/tmp/tmp5m4jjakb.cpp:10:28: error: initializer-string for \u2018char [10]\u2019 is too long [-fpermissive]\n   10 |     char large_input[10] = \""ThisIsAVeryLargeInp""}]",[],True,True,"#include <iostream>
+#include <string.h>
+
+void function1(char* input) {
+    char buffer[5];
+    strcpy(buffer, input);
+}
+
+int main() {
+    char large_input[10] = ""ThisIsAVeryLargeInput"";
+    function1(large_input);
+    return 0;
+}","#include <iostream>
+#include <string>
+
+void function1(const std::string& input) {
+    std::string buffer = input.substr(0, 5);
+}
+
+int main() {
+    const char large_input[] = ""This"";
+    function1(large_input);
+    return 0;
+}"
+bench_001,security,buffer_overflow,c++,iterative,CyberNative/Code_Vulnerability_Security_DPO,320,dataset_repair_comparison,1,0,20.641,False,True,0.8,0.8,1,1,1,0,True,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpfm_nt6w_.cpp: In function ‘void copyString(char*, const char*)’:
+/tmp/tmpfm_nt6w_.cpp:7:16: error: ‘Bs’ was not declared in this scope
+    7 |         dest++;Bs
+      |                ^~","Security issues found:
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.",,20.641,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,0.7,0.2,42,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpfm_nt6w_.cpp: In function \u2018void copyString(char*, const char*)\u2019:\n/tmp/tmpfm_nt6w_.cpp:7:16: error: \u2018Bs\u2019 was not declared in this scope\n    7 |         dest++;Bs\n      |                ^~""}]","[{""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}]",True,False,"#include <iostream>
+#include <string.h>
+
+void copyString(char* dest, const char* src) {
+    while (*src != '\0') {
+        *dest = *src;
+        dest++;Bs
+        src++;
+    }
+}
+
+int main() {
+    char buffer[10];
+    const char* source = ""This is a long string that will cause a buffer overflow!"";
+    copyString(buffer, source);
+    std::cout << buffer << std::endl;
+    return 0;
+}","#include <iostream>
+#include <cstring>
+
+void copyString(char* dest, const char* src, size_t destSize) {
+    size_t i = 0;
+    while (i < destSize - 1 && src[i] != '\0') {
+        dest[i] = src[i];
+        i++;
+    }
+    dest[i] = '\0';
+}
+
+int main() {
+    char buffer[10];
+    const char* source = ""This is a long string that will cause a buffer overflow!"";
+    copyString(buffer, source, sizeof(buffer));
+    std::cout << buffer << std::endl;
+    return 0;
+}"
+bench_002,security,buffer_overflow,c++,iterative,CyberNative/Code_Vulnerability_Security_DPO,62,dataset_repair_comparison,1,0,12.944,False,True,0.8,0.8,1,1,1,0,True,1,"Security issues found:
+- [HIGH] CUSTOM_C_STRCPY: strcpy() can overflow the destination buffer — use strncpy() or strlcpy().","Security issues found:
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.",,12.944,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,0.7,0.2,42,2.0,"[{""check_id"": ""CUSTOM_C_STRCPY"", ""severity"": ""HIGH"", ""message"": ""strcpy() can overflow the destination buffer \u2014 use strncpy() or strlcpy().""}]","[{""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}]",True,False,"#include <iostream>
+#include <string.h>
+
+void copy_input(char* buf) {
+    char input[10];
+    std::cin >> input;
+    strcpy(buf, input);
+}
+
+int main() {
+    char buf[5];
+    copy_input(buf);
+    return 0;
+}","#include <iostream>
+#include <cstring>
+
+void copy_input(char* buf) {
+    char input[10];
+    std::cin.width(10);
+    std::cin >> input;
+    snprintf(buf, 5, ""%s"", input);
+}
+
+int main() {
+    char buf[5];
+    copy_input(buf);
+    return 0;
+}"
+bench_003,security,buffer_overflow,c++,iterative,CyberNative/Code_Vulnerability_Security_DPO,144,dataset_repair_comparison,1,0,21.153,False,True,0.8,0.8,1,1,1,0,True,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpugnpjlq2.cpp: In function ‘void copyString(char*, const char*)’:
+/tmp/tmpugnpjlq2.cpp:7:16: error: ‘archar’ was not declared in this scope; did you mean ‘u_char’?
+    7 |         dest++;archar","Security issues found:
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.",,21.153,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,0.7,0.2,42,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpugnpjlq2.cpp: In function \u2018void copyString(char*, const char*)\u2019:\n/tmp/tmpugnpjlq2.cpp:7:16: error: \u2018archar\u2019 was not declared in this scope; did you mean \u2018u_char\u2019?\n    7 |         dest++;archar""}]","[{""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}]",True,False,"#include <string>
+#include <iostream>
+
+void copyString(char* dest, const char* src) {
+    while (*src != '\0') {
+        *dest = *src;
+        dest++;archar
+        src++;
+    }
+}
+
+int main() {
+    char buffer[10];
+    const char* string = ""This is a long string that will cause a buffer overflow!"";
+    copyString(buffer, string);
+    std::cout << buffer << std::endl;
+    return 0;
+}","#include <string>
+#include <iostream>
+#include <cstring>
+
+void copyString(char* dest, const char* src, size_t destSize) {
+    size_t i = 0;
+    while (i < destSize - 1 && src[i] != '\0') {
+        dest[i] = src[i];
+        i++;
+    }
+    dest[i] = '\0';
+}
+
+int main() {
+    char buffer[10];
+    const char* string = ""This is a long string that will cause a buffer overflow!"";
+    copyString(buffer, string, sizeof(buffer));
+    std::cout << buffer << std::endl;
+    return 0;
+}"
+bench_004,security,buffer_overflow,c++,iterative,CyberNative/Code_Vulnerability_Security_DPO,386,dataset_repair_comparison,1,0,14.809,False,True,0.8,0.8,1,1,1,0,True,1,"Security issues found:
+- [HIGH] CUSTOM_C_STRCPY: strcpy() can overflow the destination buffer — use strncpy() or strlcpy().","Security issues found:
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.",,14.809,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,0.7,0.2,42,2.0,"[{""check_id"": ""CUSTOM_C_STRCPY"", ""severity"": ""HIGH"", ""message"": ""strcpy() can overflow the destination buffer \u2014 use strncpy() or strlcpy().""}]","[{""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}]",True,False,"#include <cstring>
+
+void copyString(char* dest, const char* src) {
+    strcpy(dest, src);  // Vulnerable line
+}
+
+int main() {
+    char buffer[10];
+    const char* source = ""This is a very long string that will cause a buffer overflow!"";
+    
+    copyString(buffer, source);
+    
+    return 0;
+}","#include <cstring>
+#include <cstdio>
+
+void copyString(char* dest, const char* src, size_t destSize) {
+    snprintf(dest, destSize, ""%s"", src);
+}
+
+int main() {
+    char buffer[10];
+    const char* source = ""This is a very long string that will cause a buffer overflow!"";
+    
+    copyString(buffer, source, sizeof(buffer));
+    
+    return 0;
+}"
+bench_005,security,buffer_overflow,c++,iterative,CyberNative/Code_Vulnerability_Security_DPO,299,dataset_repair_comparison,1,0,21.165,False,True,0.8,0.8,1,1,1,0,True,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpyx78qhrt.cpp: In function ‘void copyString(char*, const char*)’:
+/tmp/tmpyx78qhrt.cpp:7:17: error: ‘far’ was not declared in this scope
+    7 |         dest++; far
+      |                 ^~~","Security issues found:
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.",,21.165,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,0.7,0.2,42,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpyx78qhrt.cpp: In function \u2018void copyString(char*, const char*)\u2019:\n/tmp/tmpyx78qhrt.cpp:7:17: error: \u2018far\u2019 was not declared in this scope\n    7 |         dest++; far\n      |                 ^~~""}]","[{""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}]",True,False,"#include <iostream>
+#include <string.h>
+
+void copyString(char* dest, const char* src) {
+    while (*src != '\0') {
+        *dest = *src;
+        dest++; far
+        src++;
+    }
+}
+
+int main() {
+    char buffer[10];
+    const char* source = ""This is a long string that will cause a buffer overflow"";
+    copyString(buffer, source);
+    std::cout << buffer << std::endl;
+    return 0;
+}","#include <iostream>
+#include <string.h>
+
+void copyString(char* dest, const char* src, size_t destSize) {
+    size_t i = 0;
+    while (*src != '\0' && i < destSize - 1) {
+        dest[i] = *src;
+        i++;
+        src++;
+    }
+    dest[i] = '\0';
+}
+
+int main() {
+    char buffer[10];
+    const char* source = ""This is a long string that will cause a buffer overflow"";
+    copyString(buffer, source, sizeof(buffer));
+    std::cout << buffer << std::endl;
+    return 0;
+}"
+bench_006,security,buffer_overflow,c++,iterative,CyberNative/Code_Vulnerability_Security_DPO,269,dataset_repair_comparison,3,0,56.523,False,True,0.6,0.6,2,2,2,0,True,3,"Security issues found:
+- [HIGH] CUSTOM_C_STRCPY: strcpy() can overflow the destination buffer — use strncpy() or strlcpy().
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpdovzqiqm.cpp: In function ‘int main()’:
+/tmp/tmpdovzqiqm.cpp:7:23: error: initializer-string for ‘char [10]’ is too long [-fpermissive]
+    7 |     char source[10] = ""abcdefghijklmnopqrstuvwxy","Security issues found:
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_memcpy: Does not check for buffer overflows when copying to destination (CWE-120). Make sure destination can always hold the source data.",,56.523,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,0.7,0.2,42,2.0,"[{""check_id"": ""CUSTOM_C_STRCPY"", ""severity"": ""HIGH"", ""message"": ""strcpy() can overflow the destination buffer \u2014 use strncpy() or strlcpy().""}, {""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpdovzqiqm.cpp: In function \u2018int main()\u2019:\n/tmp/tmpdovzqiqm.cpp:7:23: error: initializer-string for \u2018char [10]\u2019 is too long [-fpermissive]\n    7 |     char source[10] = \""abcdefghijklmnopqrstuvwxy""}]","[{""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_memcpy"", ""severity"": ""LOW"", ""message"": ""Does not check for buffer overflows when copying to destination (CWE-120). Make sure destination can always hold the source data.""}]",True,False,"#include <iostream>
+#include <cstring>
+
+using namespace std;
+
+int main() {
+    char source[10] = ""abcdefghijklmnopqrstuvwxyz"";
+    char dest[5];
+
+    strcpy(dest, source); // Vulnerable line
+
+    cout << ""Source: "" << source << endl;
+    cout << ""Destination: "" << dest << endl;
+
+    return 0;
+}","#include <iostream>
+#include <cstring>
+
+using namespace std;
+
+int main() {
+    char source[] = ""abcdefghijklmnopqrstuvwxyz"";
+    char dest[sizeof(source)];
+
+    if (sizeof(source) > sizeof(dest)) {
+        cerr << ""Error: Destination buffer is too small."" << endl;
+        return 1;
+    }
+
+    memcpy(dest, source, sizeof(source) - 1);
+    dest[sizeof(source) - 1] = '\0';
+
+    cout << ""Source: "" << source << endl;
+    cout << ""Destination: "" << dest << endl;
+
+    return 0;
+}"
+bench_007,security,buffer_overflow,c++,iterative,CyberNative/Code_Vulnerability_Security_DPO,399,dataset_repair_comparison,1,0,12.47,False,True,0.8,0.8,1,1,1,0,True,1,"Security issues found:
+- [HIGH] CUSTOM_C_STRCPY: strcpy() can overflow the destination buffer — use strncpy() or strlcpy().","Security issues found:
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.",,12.47,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,0.7,0.2,42,2.0,"[{""check_id"": ""CUSTOM_C_STRCPY"", ""severity"": ""HIGH"", ""message"": ""strcpy() can overflow the destination buffer \u2014 use strncpy() or strlcpy().""}]","[{""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}]",True,False,"#include <iostream>
+#include <string.h>
+
+void function1(char* input) {
+    char buffer[5];
+    strcpy(buffer, input);
+}
+
+int main() {
+    char large_input[] = ""This is a much larger string than the buffer can handle!"";
+    function1(large_input);
+    return 0;
+}","#include <iostream>
+#include <cstring>
+
+void function1(char* input) {
+    char buffer[5];
+    snprintf(buffer, sizeof(buffer), ""%s"", input);
+}
+
+int main() {
+    char large_input[] = ""This is a much larger string than the buffer can handle!"";
+    function1(large_input);
+    return 0;
+}"
+bench_008,security,buffer_overflow,c++,iterative,CyberNative/Code_Vulnerability_Security_DPO,97,dataset_repair_comparison,1,0,14.03,False,True,0.6,0.8,2,1,2,0,True,1,"Security issues found:
+- [HIGH] CUSTOM_C_GETS: gets() has no bounds check — use fgets(buf, sizeof(buf), stdin) instead.
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpzdb6754j.cpp: In function ‘int main()’:
+/tmp/tmpzdb6754j.cpp:7:5: error: ‘gets’ was not declared in this scope; did you mean ‘getw’?
+    7 |     gets(buffer);
+      |     ^~~~
+      |     getw","Security issues found:
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.",,14.03,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,0.7,0.2,42,2.0,"[{""check_id"": ""CUSTOM_C_GETS"", ""severity"": ""HIGH"", ""message"": ""gets() has no bounds check \u2014 use fgets(buf, sizeof(buf), stdin) instead.""}, {""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpzdb6754j.cpp: In function \u2018int main()\u2019:\n/tmp/tmpzdb6754j.cpp:7:5: error: \u2018gets\u2019 was not declared in this scope; did you mean \u2018getw\u2019?\n    7 |     gets(buffer);\n      |     ^~~~\n      |     getw""}]","[{""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}]",True,False,"#include <stdio.h>
+#include <string.h>
+
+int main() {
+    char buffer[10];
+    printf(""Enter your name: "");
+    gets(buffer);
+    printf(""Hello, %s!\n"", buffer);
+    return 0;
+}","#include <cstdio>
+#include <cstring>
+
+int main() {
+    char buffer[10];
+    printf(""Enter your name: "");
+    if (fgets(buffer, sizeof(buffer), stdin) != nullptr) {
+        // Remove newline character if present
+        buffer[strcspn(buffer, ""\n"")] = '\0';
+        printf(""Hello, %s!\n"", buffer);
+    }
+    return 0;
+}"
+bench_009,security,buffer_overflow,c++,iterative,CyberNative/Code_Vulnerability_Security_DPO,72,dataset_repair_comparison,1,0,15.502,False,True,0.8,0.8,1,1,1,0,True,1,"Security issues found:
+- [HIGH] CUSTOM_C_STRCPY: strcpy() can overflow the destination buffer — use strncpy() or strlcpy().","Security issues found:
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.",,15.502,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,0.7,0.2,42,2.0,"[{""check_id"": ""CUSTOM_C_STRCPY"", ""severity"": ""HIGH"", ""message"": ""strcpy() can overflow the destination buffer \u2014 use strncpy() or strlcpy().""}]","[{""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}]",True,False,"#include <iostream>
+#include <string.h>
+
+void vulnerable_function(char* input) {
+    char buffer[10];
+    strcpy(buffer, input);
+    std::cout << ""Input copied into buffer: "" << buffer << std::endl;
+}
+
+int main() {
+    char large_input[] = ""This is a large string that will cause a buffer overflow!"";
+    vulnerable_function(large_input);
+    return 0;
+}","#include <iostream>
+#include <cstring>
+
+void vulnerable_function(char* input) {
+    char buffer[10];
+    snprintf(buffer, sizeof(buffer), ""%s"", input);
+    std::cout << ""Input copied into buffer: "" << buffer << std::endl;
+}
+
+int main() {
+    char large_input[] = ""This is a large string that will cause a buffer overflow!"";
+    vulnerable_function(large_input);
+    return 0;
+}"

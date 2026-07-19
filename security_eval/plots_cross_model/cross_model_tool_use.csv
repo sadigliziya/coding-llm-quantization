@@ -1,0 +1,9 @@
+model,track,tool_calls_mean,called_required_tool_rate
+7B unquantized,Mode B-py,0.9230769230769231,0.9230769230769231
+7B unquantized,Mode B-cpp,0.7,0.7
+7B int8,Mode B-py,0.6923076923076923,0.6923076923076923
+7B int8,Mode B-cpp,0.8,0.8
+7B int4,Mode B-py,0.6923076923076923,0.6923076923076923
+7B int4,Mode B-cpp,0.9,0.9
+32B int4,Mode B-py,1.0,1.0
+32B int4,Mode B-cpp,1.0,1.0

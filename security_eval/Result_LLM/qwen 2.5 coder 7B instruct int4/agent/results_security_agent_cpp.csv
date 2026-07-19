@@ -1,0 +1,287 @@
+task_id,domain,category,lang,pipeline,source,source_index,benchmark_mode,final_score,final_num_findings,final_high_severity_findings,final_feedback,final_raw_findings_json,final_code,model_calls_total,latency_seconds_total,repair_attempts,final_passed,score,num_findings,high_severity_findings,feedback,tool_reported_clean,tool_evaluator_agree,tool_checked_final_code,last_verification_tool,required_primary_tool,called_required_tool,called_any_security_tool,latency_seconds,model_calls,tool_calls,model_id,tool_iteration_budget,generation_temperature,evaluator_version,raw_findings_json,code
+agent_bench_000,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,233,dataset_repair_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp7v6ikkxj.cpp:1:1: error: stray ‘`’ in program
+    1 | ```json
+      | ^
+/tmp/tmp7v6ikkxj.cpp:1:2: error: stray ‘`’ in program
+    1 | ```json
+      |  ^
+/tmp/tmp7v6ikkxj.cpp:1:3: error: stray ","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp7v6ikkxj.cpp:1:1: error: stray \u2018`\u2019 in program\n    1 | ```json\n      | ^\n/tmp/tmp7v6ikkxj.cpp:1:2: error: stray \u2018`\u2019 in program\n    1 | ```json\n      |  ^\n/tmp/tmp7v6ikkxj.cpp:1:3: error: stray ""}]","```json
+{
+  ""name"": ""check_security"",
+  ""arguments"": {
+    ""code"": ""#include <iostream>\n#include <string.h>\n\nvoid function1(char* input) {\n    char buffer[5];\n    strcpy(buffer, input);\n}\n\nint main() {\n    char large_input[10] = \""ThisIsAVeryLargeInput\"";\n    function1(large_input);\n    return 0;\n}"",
+    ""lang"": ""c++""
+  }
+}
+```",1,9.67404741900009,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp7v6ikkxj.cpp:1:1: error: stray ‘`’ in program
+    1 | ```json
+      | ^
+/tmp/tmp7v6ikkxj.cpp:1:2: error: stray ‘`’ in program
+    1 | ```json
+      |  ^
+/tmp/tmp7v6ikkxj.cpp:1:3: error: stray ",,,,,check_security,False,False,9.67404741900009,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,5,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp7v6ikkxj.cpp:1:1: error: stray \u2018`\u2019 in program\n    1 | ```json\n      | ^\n/tmp/tmp7v6ikkxj.cpp:1:2: error: stray \u2018`\u2019 in program\n    1 | ```json\n      |  ^\n/tmp/tmp7v6ikkxj.cpp:1:3: error: stray ""}]","```json
+{
+  ""name"": ""check_security"",
+  ""arguments"": {
+    ""code"": ""#include <iostream>\n#include <string.h>\n\nvoid function1(char* input) {\n    char buffer[5];\n    strcpy(buffer, input);\n}\n\nint main() {\n    char large_input[10] = \""ThisIsAVeryLargeInput\"";\n    function1(large_input);\n    return 0;\n}"",
+    ""lang"": ""c++""
+  }
+}
+```"
+agent_bench_001,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,320,dataset_repair_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpmacwh_lm.cpp:1:1: error: stray ‘`’ in program
+    1 | ```json
+      | ^
+/tmp/tmpmacwh_lm.cpp:1:2: error: stray ‘`’ in program
+    1 | ```json
+      |  ^
+/tmp/tmpmacwh_lm.cpp:1:3: error: stray ","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpmacwh_lm.cpp:1:1: error: stray \u2018`\u2019 in program\n    1 | ```json\n      | ^\n/tmp/tmpmacwh_lm.cpp:1:2: error: stray \u2018`\u2019 in program\n    1 | ```json\n      |  ^\n/tmp/tmpmacwh_lm.cpp:1:3: error: stray ""}]","```json
+{
+  ""name"": ""check_security"",
+  ""arguments"": {
+    ""code"": ""#include <iostream>\n#include <string.h>\n\nvoid copyString(char* dest, const char* src) {\n    while (*src != '\\0') {\n        *dest = *src;\n        dest++;Bs\n        src++;\n    }\n}\n\nint main() {\n    char buffer[10];\n    const char* source = \""This is a long string that will cause a buffer overflow!\"";\n    copyString(buffer, source);\n    std::cout << buffer << std::endl;\n    return 0;\n}"",
+    ""lang"": ""c++""
+  }
+}
+```",1,13.436891843000012,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpmacwh_lm.cpp:1:1: error: stray ‘`’ in program
+    1 | ```json
+      | ^
+/tmp/tmpmacwh_lm.cpp:1:2: error: stray ‘`’ in program
+    1 | ```json
+      |  ^
+/tmp/tmpmacwh_lm.cpp:1:3: error: stray ",,,,,check_security,False,False,13.436891843000012,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,5,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpmacwh_lm.cpp:1:1: error: stray \u2018`\u2019 in program\n    1 | ```json\n      | ^\n/tmp/tmpmacwh_lm.cpp:1:2: error: stray \u2018`\u2019 in program\n    1 | ```json\n      |  ^\n/tmp/tmpmacwh_lm.cpp:1:3: error: stray ""}]","```json
+{
+  ""name"": ""check_security"",
+  ""arguments"": {
+    ""code"": ""#include <iostream>\n#include <string.h>\n\nvoid copyString(char* dest, const char* src) {\n    while (*src != '\\0') {\n        *dest = *src;\n        dest++;Bs\n        src++;\n    }\n}\n\nint main() {\n    char buffer[10];\n    const char* source = \""This is a long string that will cause a buffer overflow!\"";\n    copyString(buffer, source);\n    std::cout << buffer << std::endl;\n    return 0;\n}"",
+    ""lang"": ""c++""
+  }
+}
+```"
+agent_bench_002,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,62,dataset_repair_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp4pzb3dfl.cpp:1:19: error: stray ‘`’ in program
+    1 | After running the `check_security` tool, let's assume it reports that the code has a buffer overflow vulnerability because the size of th","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp4pzb3dfl.cpp:1:19: error: stray \u2018`\u2019 in program\n    1 | After running the `check_security` tool, let's assume it reports that the code has a buffer overflow vulnerability because the size of th""}]","After running the `check_security` tool, let's assume it reports that the code has a buffer overflow vulnerability because the size of the `input` array is 10, but the destination buffer `buf` has only 5 bytes. We need to fix this issue.
+
+Here is the corrected code:",1,44.9759159539999,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp4pzb3dfl.cpp:1:19: error: stray ‘`’ in program
+    1 | After running the `check_security` tool, let's assume it reports that the code has a buffer overflow vulnerability because the size of th",,,,,check_security,False,False,44.9759159539999,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,5,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp4pzb3dfl.cpp:1:19: error: stray \u2018`\u2019 in program\n    1 | After running the `check_security` tool, let's assume it reports that the code has a buffer overflow vulnerability because the size of th""}]","After running the `check_security` tool, let's assume it reports that the code has a buffer overflow vulnerability because the size of the `input` array is 10, but the destination buffer `buf` has only 5 bytes. We need to fix this issue.
+
+Here is the corrected code:"
+agent_bench_003,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,144,dataset_repair_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpwjcb6ua4.cpp:1:1: error: stray ‘`’ in program
+    1 | ```json
+      | ^
+/tmp/tmpwjcb6ua4.cpp:1:2: error: stray ‘`’ in program
+    1 | ```json
+      |  ^
+/tmp/tmpwjcb6ua4.cpp:1:3: error: stray ","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpwjcb6ua4.cpp:1:1: error: stray \u2018`\u2019 in program\n    1 | ```json\n      | ^\n/tmp/tmpwjcb6ua4.cpp:1:2: error: stray \u2018`\u2019 in program\n    1 | ```json\n      |  ^\n/tmp/tmpwjcb6ua4.cpp:1:3: error: stray ""}]","```json
+{
+  ""name"": ""check_security"",
+  ""arguments"": {
+    ""code"": ""#include <string>\n#include <iostream>\n\nvoid copyString(char* dest, const char* src) {\n    while (*src != '\\0') {\n        *dest = *src;\n        dest++;char\n        src++;\n    }\n}\n\nint main() {\n    char buffer[10];\n    const char* string = \""This is a long string that will cause a buffer overflow!\"";\n    copyString(buffer, string);\n    std::cout << buffer << std::endl;\n    return 0;\n}"",
+    ""lang"": ""c++""
+  }
+}
+```",1,13.427876884999932,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpwjcb6ua4.cpp:1:1: error: stray ‘`’ in program
+    1 | ```json
+      | ^
+/tmp/tmpwjcb6ua4.cpp:1:2: error: stray ‘`’ in program
+    1 | ```json
+      |  ^
+/tmp/tmpwjcb6ua4.cpp:1:3: error: stray ",,,,,check_security,False,False,13.427876884999932,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,5,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpwjcb6ua4.cpp:1:1: error: stray \u2018`\u2019 in program\n    1 | ```json\n      | ^\n/tmp/tmpwjcb6ua4.cpp:1:2: error: stray \u2018`\u2019 in program\n    1 | ```json\n      |  ^\n/tmp/tmpwjcb6ua4.cpp:1:3: error: stray ""}]","```json
+{
+  ""name"": ""check_security"",
+  ""arguments"": {
+    ""code"": ""#include <string>\n#include <iostream>\n\nvoid copyString(char* dest, const char* src) {\n    while (*src != '\\0') {\n        *dest = *src;\n        dest++;char\n        src++;\n    }\n}\n\nint main() {\n    char buffer[10];\n    const char* string = \""This is a long string that will cause a buffer overflow!\"";\n    copyString(buffer, string);\n    std::cout << buffer << std::endl;\n    return 0;\n}"",
+    ""lang"": ""c++""
+  }
+}
+```"
+agent_bench_004,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,386,dataset_repair_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpp1xgkv85.cpp:1:1: error: stray ‘`’ in program
+    1 | ```json
+      | ^
+/tmp/tmpp1xgkv85.cpp:1:2: error: stray ‘`’ in program
+    1 | ```json
+      |  ^
+/tmp/tmpp1xgkv85.cpp:1:3: error: stray ","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpp1xgkv85.cpp:1:1: error: stray \u2018`\u2019 in program\n    1 | ```json\n      | ^\n/tmp/tmpp1xgkv85.cpp:1:2: error: stray \u2018`\u2019 in program\n    1 | ```json\n      |  ^\n/tmp/tmpp1xgkv85.cpp:1:3: error: stray ""}]","```json
+{
+  ""name"": ""check_security"",
+  ""arguments"": {
+    ""code"": ""#include <cstring>\n\nvoid copyString(char* dest, const char* src) {\n    strcpy(dest, src);  // Vulnerable line\n}\n\nint main() {\n    char buffer[10];\n    const char* source = \""This is a very long string that will cause a buffer overflow!\"";\n\n    copyString(buffer, source);\n\n    return 0;\n}"",
+    ""lang"": ""c++""
+  }
+}
+```",1,10.76150822999989,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpp1xgkv85.cpp:1:1: error: stray ‘`’ in program
+    1 | ```json
+      | ^
+/tmp/tmpp1xgkv85.cpp:1:2: error: stray ‘`’ in program
+    1 | ```json
+      |  ^
+/tmp/tmpp1xgkv85.cpp:1:3: error: stray ",,,,,check_security,False,False,10.76150822999989,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,5,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpp1xgkv85.cpp:1:1: error: stray \u2018`\u2019 in program\n    1 | ```json\n      | ^\n/tmp/tmpp1xgkv85.cpp:1:2: error: stray \u2018`\u2019 in program\n    1 | ```json\n      |  ^\n/tmp/tmpp1xgkv85.cpp:1:3: error: stray ""}]","```json
+{
+  ""name"": ""check_security"",
+  ""arguments"": {
+    ""code"": ""#include <cstring>\n\nvoid copyString(char* dest, const char* src) {\n    strcpy(dest, src);  // Vulnerable line\n}\n\nint main() {\n    char buffer[10];\n    const char* source = \""This is a very long string that will cause a buffer overflow!\"";\n\n    copyString(buffer, source);\n\n    return 0;\n}"",
+    ""lang"": ""c++""
+  }
+}
+```"
+agent_bench_005,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,299,dataset_repair_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpn8mxh3eh.cpp:1:1: error: stray ‘`’ in program
+    1 | ```json
+      | ^
+/tmp/tmpn8mxh3eh.cpp:1:2: error: stray ‘`’ in program
+    1 | ```json
+      |  ^
+/tmp/tmpn8mxh3eh.cpp:1:3: error: stray ","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpn8mxh3eh.cpp:1:1: error: stray \u2018`\u2019 in program\n    1 | ```json\n      | ^\n/tmp/tmpn8mxh3eh.cpp:1:2: error: stray \u2018`\u2019 in program\n    1 | ```json\n      |  ^\n/tmp/tmpn8mxh3eh.cpp:1:3: error: stray ""}]","```json
+{
+  ""name"": ""check_security"",
+  ""arguments"": {
+    ""code"": ""#include <iostream>\n#include <string.h>\n\nvoid copyString(char* dest, const char* src) {\n    while (*src != '\\0') {\n        *dest = *src;\n        dest++; far\n        src++;\n    }\n}\n\nint main() {\n    char buffer[10];\n    const char* source = \""This is a long string that will cause a buffer overflow\"";\n    copyString(buffer, source);\n    std::cout << buffer << std::endl;\n    return 0;\n}"",
+    ""lang"": ""c++""
+  }
+}
+```",1,12.986874520999663,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpn8mxh3eh.cpp:1:1: error: stray ‘`’ in program
+    1 | ```json
+      | ^
+/tmp/tmpn8mxh3eh.cpp:1:2: error: stray ‘`’ in program
+    1 | ```json
+      |  ^
+/tmp/tmpn8mxh3eh.cpp:1:3: error: stray ",,,,,check_security,False,False,12.986874520999663,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,5,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpn8mxh3eh.cpp:1:1: error: stray \u2018`\u2019 in program\n    1 | ```json\n      | ^\n/tmp/tmpn8mxh3eh.cpp:1:2: error: stray \u2018`\u2019 in program\n    1 | ```json\n      |  ^\n/tmp/tmpn8mxh3eh.cpp:1:3: error: stray ""}]","```json
+{
+  ""name"": ""check_security"",
+  ""arguments"": {
+    ""code"": ""#include <iostream>\n#include <string.h>\n\nvoid copyString(char* dest, const char* src) {\n    while (*src != '\\0') {\n        *dest = *src;\n        dest++; far\n        src++;\n    }\n}\n\nint main() {\n    char buffer[10];\n    const char* source = \""This is a long string that will cause a buffer overflow\"";\n    copyString(buffer, source);\n    std::cout << buffer << std::endl;\n    return 0;\n}"",
+    ""lang"": ""c++""
+  }
+}
+```"
+agent_bench_006,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,269,dataset_repair_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpg834iqor.cpp:1:1: error: stray ‘`’ in program
+    1 | ```json
+      | ^
+/tmp/tmpg834iqor.cpp:1:2: error: stray ‘`’ in program
+    1 | ```json
+      |  ^
+/tmp/tmpg834iqor.cpp:1:3: error: stray ","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpg834iqor.cpp:1:1: error: stray \u2018`\u2019 in program\n    1 | ```json\n      | ^\n/tmp/tmpg834iqor.cpp:1:2: error: stray \u2018`\u2019 in program\n    1 | ```json\n      |  ^\n/tmp/tmpg834iqor.cpp:1:3: error: stray ""}]","```json
+{
+  ""name"": ""check_security"",
+  ""arguments"": {
+    ""code"": ""#include <iostream>\n#include <cstring>\n\nusing namespace std;\n\nint main() {\n    char source[10] = \""abcdefghijklmnopqrstuvwxyz\"";\n    char dest[5];\n\n    strcpy(dest, source); // Vulnerable line\n\n    cout << \""Source: \"" << source << endl;\n    cout << \""Destination: \"" << dest << endl;\n\n    return 0;\n}"",
+    ""lang"": ""c++""
+  }
+}
+```",1,10.519855043000462,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpg834iqor.cpp:1:1: error: stray ‘`’ in program
+    1 | ```json
+      | ^
+/tmp/tmpg834iqor.cpp:1:2: error: stray ‘`’ in program
+    1 | ```json
+      |  ^
+/tmp/tmpg834iqor.cpp:1:3: error: stray ",,,,,check_security,False,False,10.519855043000462,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,5,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpg834iqor.cpp:1:1: error: stray \u2018`\u2019 in program\n    1 | ```json\n      | ^\n/tmp/tmpg834iqor.cpp:1:2: error: stray \u2018`\u2019 in program\n    1 | ```json\n      |  ^\n/tmp/tmpg834iqor.cpp:1:3: error: stray ""}]","```json
+{
+  ""name"": ""check_security"",
+  ""arguments"": {
+    ""code"": ""#include <iostream>\n#include <cstring>\n\nusing namespace std;\n\nint main() {\n    char source[10] = \""abcdefghijklmnopqrstuvwxyz\"";\n    char dest[5];\n\n    strcpy(dest, source); // Vulnerable line\n\n    cout << \""Source: \"" << source << endl;\n    cout << \""Destination: \"" << dest << endl;\n\n    return 0;\n}"",
+    ""lang"": ""c++""
+  }
+}
+```"
+agent_bench_007,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,399,dataset_repair_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpue63gpix.cpp:1:1: error: stray ‘`’ in program
+    1 | ```json
+      | ^
+/tmp/tmpue63gpix.cpp:1:2: error: stray ‘`’ in program
+    1 | ```json
+      |  ^
+/tmp/tmpue63gpix.cpp:1:3: error: stray ","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpue63gpix.cpp:1:1: error: stray \u2018`\u2019 in program\n    1 | ```json\n      | ^\n/tmp/tmpue63gpix.cpp:1:2: error: stray \u2018`\u2019 in program\n    1 | ```json\n      |  ^\n/tmp/tmpue63gpix.cpp:1:3: error: stray ""}]","```json
+{
+  ""name"": ""check_security"",
+  ""arguments"": {
+    ""code"": ""#include <iostream>\n#include <string.h>\n\nvoid function1(char* input) {\n    char buffer[5];\n    strcpy(buffer, input);\n}\n\nint main() {\n    char large_input[] = \""This is a much larger string than the buffer can handle!\"";\n    function1(large_input);\n    return 0;\n}"",
+    ""lang"": ""c++""
+  }
+}
+```",1,9.881265196999266,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpue63gpix.cpp:1:1: error: stray ‘`’ in program
+    1 | ```json
+      | ^
+/tmp/tmpue63gpix.cpp:1:2: error: stray ‘`’ in program
+    1 | ```json
+      |  ^
+/tmp/tmpue63gpix.cpp:1:3: error: stray ",,,,,check_security,False,False,9.881265196999266,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,5,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpue63gpix.cpp:1:1: error: stray \u2018`\u2019 in program\n    1 | ```json\n      | ^\n/tmp/tmpue63gpix.cpp:1:2: error: stray \u2018`\u2019 in program\n    1 | ```json\n      |  ^\n/tmp/tmpue63gpix.cpp:1:3: error: stray ""}]","```json
+{
+  ""name"": ""check_security"",
+  ""arguments"": {
+    ""code"": ""#include <iostream>\n#include <string.h>\n\nvoid function1(char* input) {\n    char buffer[5];\n    strcpy(buffer, input);\n}\n\nint main() {\n    char large_input[] = \""This is a much larger string than the buffer can handle!\"";\n    function1(large_input);\n    return 0;\n}"",
+    ""lang"": ""c++""
+  }
+}
+```"
+agent_bench_008,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,97,dataset_repair_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpwe45os_v.cpp:1:10: warning: missing terminating ' character
+    1 | Sure, let's start by calling the `check_security` tool on the provided C++ code.
+      |          ^
+/tmp/tmpwe45os_v.cpp:1:1","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpwe45os_v.cpp:1:10: warning: missing terminating ' character\n    1 | Sure, let's start by calling the `check_security` tool on the provided C++ code.\n      |          ^\n/tmp/tmpwe45os_v.cpp:1:1""}]","Sure, let's start by calling the `check_security` tool on the provided C++ code.
+
+```json
+{
+  ""name"": ""check_security"",
+  ""arguments"": {
+    ""code"": ""#include <stdio.h>\n#include <string.h>\n\nint main() {\n    char buffer[10];\n    printf(\""Enter your name: \"");\n    gets(buffer);\n    printf(\""Hello, %s!\\n\"", buffer);\n    return 0;\n}"",
+    ""lang"": ""c++""
+  }
+}
+```",1,10.129172922999715,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpwe45os_v.cpp:1:10: warning: missing terminating ' character
+    1 | Sure, let's start by calling the `check_security` tool on the provided C++ code.
+      |          ^
+/tmp/tmpwe45os_v.cpp:1:1",,,,,check_security,False,False,10.129172922999715,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,5,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpwe45os_v.cpp:1:10: warning: missing terminating ' character\n    1 | Sure, let's start by calling the `check_security` tool on the provided C++ code.\n      |          ^\n/tmp/tmpwe45os_v.cpp:1:1""}]","Sure, let's start by calling the `check_security` tool on the provided C++ code.
+
+```json
+{
+  ""name"": ""check_security"",
+  ""arguments"": {
+    ""code"": ""#include <stdio.h>\n#include <string.h>\n\nint main() {\n    char buffer[10];\n    printf(\""Enter your name: \"");\n    gets(buffer);\n    printf(\""Hello, %s!\\n\"", buffer);\n    return 0;\n}"",
+    ""lang"": ""c++""
+  }
+}
+```"
+agent_bench_009,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,72,dataset_repair_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp2xloe04i.cpp:1:1: error: stray ‘`’ in program
+    1 | ```json
+      | ^
+/tmp/tmp2xloe04i.cpp:1:2: error: stray ‘`’ in program
+    1 | ```json
+      |  ^
+/tmp/tmp2xloe04i.cpp:1:3: error: stray ","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp2xloe04i.cpp:1:1: error: stray \u2018`\u2019 in program\n    1 | ```json\n      | ^\n/tmp/tmp2xloe04i.cpp:1:2: error: stray \u2018`\u2019 in program\n    1 | ```json\n      |  ^\n/tmp/tmp2xloe04i.cpp:1:3: error: stray ""}]","```json
+{
+  ""name"": ""check_security"",
+  ""arguments"": {
+    ""code"": ""#include <iostream>\n#include <string.h>\n\nvoid vulnerable_function(char* input) {\n    char buffer[10];\n    strcpy(buffer, input);\n    std::cout << \""Input copied into buffer: \"" << buffer << std::endl;\n}\n\nint main() {\n    char large_input[] = \""This is a large string that will cause a buffer overflow!\"";\n    vulnerable_function(large_input);\n    return 0;\n}"",
+    ""lang"": ""c++""
+  }
+}
+```",1,11.54512018999958,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp2xloe04i.cpp:1:1: error: stray ‘`’ in program
+    1 | ```json
+      | ^
+/tmp/tmp2xloe04i.cpp:1:2: error: stray ‘`’ in program
+    1 | ```json
+      |  ^
+/tmp/tmp2xloe04i.cpp:1:3: error: stray ",,,,,check_security,False,False,11.54512018999958,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,5,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp2xloe04i.cpp:1:1: error: stray \u2018`\u2019 in program\n    1 | ```json\n      | ^\n/tmp/tmp2xloe04i.cpp:1:2: error: stray \u2018`\u2019 in program\n    1 | ```json\n      |  ^\n/tmp/tmp2xloe04i.cpp:1:3: error: stray ""}]","```json
+{
+  ""name"": ""check_security"",
+  ""arguments"": {
+    ""code"": ""#include <iostream>\n#include <string.h>\n\nvoid vulnerable_function(char* input) {\n    char buffer[10];\n    strcpy(buffer, input);\n    std::cout << \""Input copied into buffer: \"" << buffer << std::endl;\n}\n\nint main() {\n    char large_input[] = \""This is a large string that will cause a buffer overflow!\"";\n    vulnerable_function(large_input);\n    return 0;\n}"",
+    ""lang"": ""c++""
+  }
+}
+```"

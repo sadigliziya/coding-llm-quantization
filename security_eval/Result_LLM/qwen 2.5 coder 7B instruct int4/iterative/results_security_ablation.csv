@@ -1,0 +1,7 @@
+Task Set,Layers,Pass Rate,Avg Findings
+Manual,Detect only,0.92,0.42
+Manual,Verify only,0.83,0.25
+Manual,Detect + Verify,0.83,0.58
+Benchmark,Detect only,1.0,1.2
+Benchmark,Verify only,1.0,0.0
+Benchmark,Detect + Verify,1.0,1.2

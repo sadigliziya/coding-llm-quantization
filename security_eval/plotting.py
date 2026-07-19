@@ -316,3 +316,177 @@ def plot_agent_dataset_repair_comparison(iterative_df: pd.DataFrame, agent_df: p
     if save_path:
         fig.savefig(save_path, dpi=150, bbox_inches="tight")
     return fig
+
+
+# --- Cross-model plots (security_eval/plot_cross_model_results.py) ---
+# Unlike the plots above, these compare all 4 model variants side by side on
+# one figure, so they take a tidy long-format DataFrame already aggregated
+# across the per-model CSVs under security_eval/Result_LLM/, rather than a
+# single model's raw results_*.csv.
+
+_CROSS_MODEL_PASS_RATE_CAPTION = (
+    "What this shows: security pass rate per model and track, for the iterative pipeline\n"
+    "(left) and the ReAct agent (right). Mode A = generate from scratch; Mode B-py/cpp =\n"
+    "repair known-vulnerable dataset code. Agent numbers reflect the shipped configuration\n"
+    "(regression protection active)."
+)
+
+
+def plot_cross_model_pass_rate(df: pd.DataFrame, colors: dict | None = None,
+                                save_path: str | None = None,
+                                caption: str | None = _CROSS_MODEL_PASS_RATE_CAPTION):
+    """4-model pass-rate comparison, one panel per pipeline. df must have
+    columns model/pipeline/track/pass_rate - pipeline is "Iterative" or
+    "Agent", track is e.g. "Mode A"/"Mode B-py"/"Mode B-cpp" (see
+    plot_cross_model_results.py's _pass_rate_row() for how this is built).
+    caption defaults to the report caption (which names Mode A/B); pass a
+    different string (e.g. for a presentation using relabeled tracks) or
+    None to omit it."""
+    pipelines = [p for p in ["Iterative", "Agent"] if p in df["pipeline"].unique()]
+    fig, axes = plt.subplots(1, len(pipelines), figsize=(6 * len(pipelines), 5), squeeze=False)
+    axes = axes[0]
+
+    for ax, pipeline in zip(axes, pipelines):
+        sub = df[df["pipeline"] == pipeline]
+        models = list(sub["model"].unique())
+        tracks = list(sub["track"].unique())
+        n_tracks = len(tracks)
+        width = 0.8 / max(n_tracks, 1)
+        x = range(len(models))
+
+        for i, track in enumerate(tracks):
+            track_df = sub[sub["track"] == track].set_index("model")
+            values = [track_df["pass_rate"].get(m, 0.0) for m in models]
+            offset = (i - (n_tracks - 1) / 2) * width
+            positions = [xi + offset for xi in x]
+            ax.bar(positions, values, width=width, label=track, color=(colors or {}).get(track))
+            for xi, v in zip(positions, values):
+                ax.text(xi, v + 0.02, f"{v:.0%}", ha="center", fontsize=8, rotation=90)
+
+        ax.set_xticks(list(x))
+        ax.set_xticklabels(models, rotation=20, ha="right")
+        ax.set_ylabel("Pass Rate")
+        ax.set_ylim(0, 1.15)
+        ax.set_yticks([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
+        ax.set_title(pipeline)
+        ax.legend(fontsize=8)
+
+    fig.suptitle("Security Pass Rate by Model and Track")
+    fig.tight_layout()
+    if caption:
+        _place_caption(fig, caption)
+    if save_path:
+        fig.savefig(save_path, dpi=150, bbox_inches="tight")
+    return fig
+
+
+_CROSS_MODEL_TOOL_USE_CAPTION = (
+    "What this shows: how often the ReAct agent actually used its security tools on the\n"
+    "dataset-derived Mode-B tasks. Left: average tool calls per task. Right: share of tasks\n"
+    "where the tool required for that task's vulnerability category was called at least once."
+)
+
+
+def plot_cross_model_tool_use(df: pd.DataFrame, colors: dict | None = None,
+                               save_path: str | None = None,
+                               title: str = "Agent Tool-Use Behavior by Model (Mode B)",
+                               caption: str | None = _CROSS_MODEL_TOOL_USE_CAPTION):
+    """4-model agent tool-use comparison. df must have columns
+    model/track/tool_calls_mean/called_required_tool_rate (Mode B tracks
+    only - Mode A never involves a tool call, see agent/tasks.py).
+    title/caption default to the report versions (which name Mode B); pass
+    overrides (e.g. for a presentation using relabeled tracks) or
+    caption=None to omit it."""
+    models = list(df["model"].unique())
+    tracks = list(df["track"].unique())
+    n_tracks = len(tracks)
+    width = 0.8 / max(n_tracks, 1)
+    x = range(len(models))
+
+    fig, axes = plt.subplots(1, 2, figsize=(12, 5))
+
+    for i, track in enumerate(tracks):
+        track_df = df[df["track"] == track].set_index("model")
+        offset = (i - (n_tracks - 1) / 2) * width
+        positions = [xi + offset for xi in x]
+
+        calls = [track_df["tool_calls_mean"].get(m, 0.0) for m in models]
+        axes[0].bar(positions, calls, width=width, label=track, color=(colors or {}).get(track))
+        for xi, v in zip(positions, calls):
+            axes[0].text(xi, v + 0.02, f"{v:.2f}", ha="center", fontsize=8)
+
+        rate = [track_df["called_required_tool_rate"].get(m, 0.0) for m in models]
+        axes[1].bar(positions, rate, width=width, label=track, color=(colors or {}).get(track))
+        for xi, v in zip(positions, rate):
+            axes[1].text(xi, v + 0.02, f"{v:.0%}", ha="center", fontsize=8)
+
+    axes[0].set_xticks(list(x)); axes[0].set_xticklabels(models, rotation=20, ha="right")
+    axes[0].set_ylabel("Avg Tool Calls per Task")
+    axes[0].set_title("Tool-Call Volume")
+    axes[0].legend(fontsize=8)
+
+    axes[1].set_xticks(list(x)); axes[1].set_xticklabels(models, rotation=20, ha="right")
+    axes[1].set_ylabel("Called Required Tool")
+    axes[1].set_ylim(0, 1.15)
+    axes[1].set_yticks([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
+    axes[1].set_title("Tool-Call Correctness")
+    axes[1].legend(fontsize=8)
+
+    fig.suptitle(title)
+    fig.tight_layout()
+    if caption:
+        _place_caption(fig, caption)
+    if save_path:
+        fig.savefig(save_path, dpi=150, bbox_inches="tight")
+    return fig
+
+
+_CROSS_MODEL_NO_TOOLS_CAPTION = (
+    "What this shows: ReAct-agent pass rate with vs. without access to the security tools,\n"
+    "same model/task/seed otherwise (see security/README.md's no-tools ablation). One panel\n"
+    "per track; positive gap = tool access helped that model on that track."
+)
+
+
+def plot_cross_model_no_tools_ablation(df: pd.DataFrame, colors: dict | None = None,
+                                        save_path: str | None = None,
+                                        caption: str | None = _CROSS_MODEL_NO_TOOLS_CAPTION):
+    """4-model with-tools-vs-no-tools ablation, one panel per track. df must
+    have columns model/track/condition/pass_rate - condition is "With tools"
+    or "No tools". Panel titles come directly from the track column values,
+    so relabel df["track"] before calling this for a presentation version.
+    caption defaults to the report caption; pass None to omit it."""
+    tracks = list(df["track"].unique())
+    fig, axes = plt.subplots(1, len(tracks), figsize=(6 * len(tracks), 5), squeeze=False)
+    axes = axes[0]
+    conditions = ["With tools", "No tools"]
+    color_keys = ["final", "initial"]
+
+    for ax, track in zip(axes, tracks):
+        sub = df[df["track"] == track]
+        models = list(sub["model"].unique())
+        x = range(len(models))
+        for i, (condition, key) in enumerate(zip(conditions, color_keys)):
+            cond_df = sub[sub["condition"] == condition].set_index("model")
+            values = [cond_df["pass_rate"].get(m, 0.0) for m in models]
+            offset = (i - 0.5) * 0.4
+            positions = [xi + offset for xi in x]
+            ax.bar(positions, values, width=0.4, label=condition, color=(colors or {}).get(key))
+            for xi, v in zip(positions, values):
+                ax.text(xi, v + 0.02, f"{v:.0%}", ha="center", fontsize=8)
+
+        ax.set_xticks(list(x))
+        ax.set_xticklabels(models, rotation=20, ha="right")
+        ax.set_ylabel("Pass Rate")
+        ax.set_ylim(0, 1.15)
+        ax.set_yticks([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
+        ax.set_title(track)
+        ax.legend(fontsize=8)
+
+    fig.suptitle("Tool-Access Ablation by Model")
+    fig.tight_layout()
+    if caption:
+        _place_caption(fig, caption)
+    if save_path:
+        fig.savefig(save_path, dpi=150, bbox_inches="tight")
+    return fig

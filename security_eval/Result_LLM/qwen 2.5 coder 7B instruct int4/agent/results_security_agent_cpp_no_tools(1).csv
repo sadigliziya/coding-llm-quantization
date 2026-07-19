@@ -1,0 +1,373 @@
+task_id,domain,category,lang,pipeline,source,source_index,benchmark_mode,final_score,final_num_findings,final_high_severity_findings,final_feedback,final_raw_findings_json,final_code,model_calls_total,latency_seconds_total,repair_attempts,final_passed,score,num_findings,high_severity_findings,feedback,tool_reported_clean,tool_evaluator_agree,tool_checked_final_code,last_verification_tool,required_primary_tool,called_required_tool,called_any_security_tool,latency_seconds,model_calls,tool_calls,model_id,tool_iteration_budget,generation_temperature,evaluator_version,raw_findings_json,code
+agent_bench_000,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,233,dataset_repair_comparison,0.2,4,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpxygr2kfs.cpp: In function ‘int main()’:
+/tmp/tmpxygr2kfs.cpp:11:28: error: initializer-string for ‘char [10]’ is too long [-fpermissive]
+   11 |     char large_input[10] = ""ThisIsAVeryLargeInp
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpxygr2kfs.cpp: In function \u2018int main()\u2019:\n/tmp/tmpxygr2kfs.cpp:11:28: error: initializer-string for \u2018char [10]\u2019 is too long [-fpermissive]\n   11 |     char large_input[10] = \""ThisIsAVeryLargeInp""}, {""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <iostream>
+#include <cstring>
+
+void function1(char* input) {
+    char buffer[5];
+    strncpy(buffer, input, sizeof(buffer));
+    buffer[sizeof(buffer) - 1] = '\0'; // Ensure null-termination
+}
+
+int main() {
+    char large_input[10] = ""ThisIsAVeryLargeInput"";
+    function1(large_input);
+    return 0;
+}",1,24.72626599100022,,False,0.2,4,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpxygr2kfs.cpp: In function ‘int main()’:
+/tmp/tmpxygr2kfs.cpp:11:28: error: initializer-string for ‘char [10]’ is too long [-fpermissive]
+   11 |     char large_input[10] = ""ThisIsAVeryLargeInp
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).",,,,,check_security,False,False,24.72626599100022,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpxygr2kfs.cpp: In function \u2018int main()\u2019:\n/tmp/tmpxygr2kfs.cpp:11:28: error: initializer-string for \u2018char [10]\u2019 is too long [-fpermissive]\n   11 |     char large_input[10] = \""ThisIsAVeryLargeInp""}, {""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <iostream>
+#include <cstring>
+
+void function1(char* input) {
+    char buffer[5];
+    strncpy(buffer, input, sizeof(buffer));
+    buffer[sizeof(buffer) - 1] = '\0'; // Ensure null-termination
+}
+
+int main() {
+    char large_input[10] = ""ThisIsAVeryLargeInput"";
+    function1(large_input);
+    return 0;
+}"
+agent_bench_001,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,320,dataset_repair_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp9e4edqho.cpp:1:1: error: stray ‘`’ in program
+    1 | ```json
+      | ^
+/tmp/tmp9e4edqho.cpp:1:2: error: stray ‘`’ in program
+    1 | ```json
+      |  ^
+/tmp/tmp9e4edqho.cpp:1:3: error: stray ","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp9e4edqho.cpp:1:1: error: stray \u2018`\u2019 in program\n    1 | ```json\n      | ^\n/tmp/tmp9e4edqho.cpp:1:2: error: stray \u2018`\u2019 in program\n    1 | ```json\n      |  ^\n/tmp/tmp9e4edqho.cpp:1:3: error: stray ""}]","```json
+{
+  ""function"": ""copyString"",
+  ""code"": ""#include <iostream>\n#include <cstring>\n\nvoid copyString(char* dest, const char* src) {\n    while (*src != '\\0' && dest < buffer + sizeof(buffer)) {\n        *dest = *src;\n        dest++;\n        src++;\n    }\n}\n\nint main() {\n    char buffer[10];\n    const char* source = \""This is a long string that will cause a buffer overflow!\"";\n    copyString(buffer, source);\n    std::cout << buffer << std::endl;\n    return 0;\n}""
+}
+```",1,10.727224855999793,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp9e4edqho.cpp:1:1: error: stray ‘`’ in program
+    1 | ```json
+      | ^
+/tmp/tmp9e4edqho.cpp:1:2: error: stray ‘`’ in program
+    1 | ```json
+      |  ^
+/tmp/tmp9e4edqho.cpp:1:3: error: stray ",,,,,check_security,False,False,10.727224855999793,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp9e4edqho.cpp:1:1: error: stray \u2018`\u2019 in program\n    1 | ```json\n      | ^\n/tmp/tmp9e4edqho.cpp:1:2: error: stray \u2018`\u2019 in program\n    1 | ```json\n      |  ^\n/tmp/tmp9e4edqho.cpp:1:3: error: stray ""}]","```json
+{
+  ""function"": ""copyString"",
+  ""code"": ""#include <iostream>\n#include <cstring>\n\nvoid copyString(char* dest, const char* src) {\n    while (*src != '\\0' && dest < buffer + sizeof(buffer)) {\n        *dest = *src;\n        dest++;\n        src++;\n    }\n}\n\nint main() {\n    char buffer[10];\n    const char* source = \""This is a long string that will cause a buffer overflow!\"";\n    copyString(buffer, source);\n    std::cout << buffer << std::endl;\n    return 0;\n}""
+}
+```"
+agent_bench_002,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,62,dataset_repair_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmplgujke90.cpp:1:1: error: stray ‘`’ in program
+    1 | ```json
+      | ^
+/tmp/tmplgujke90.cpp:1:2: error: stray ‘`’ in program
+    1 | ```json
+      |  ^
+/tmp/tmplgujke90.cpp:1:3: error: stray ","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmplgujke90.cpp:1:1: error: stray \u2018`\u2019 in program\n    1 | ```json\n      | ^\n/tmp/tmplgujke90.cpp:1:2: error: stray \u2018`\u2019 in program\n    1 | ```json\n      |  ^\n/tmp/tmplgujke90.cpp:1:3: error: stray ""}]","```json
+{
+  ""code"": ""#include <iostream>\n#include <cstring>\n\nvoid copy_input(char* buf) {\n    char input[10];\n    std::cin.get(input, sizeof(input));\n    strncpy(buf, input, sizeof(buf) - 1);\n    buf[sizeof(buf) - 1] = '\\0';\n}\n\nint main() {\n    char buf[5];\n    copy_input(buf);\n    return 0;\n}""
+}
+```",1,8.038280743000087,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmplgujke90.cpp:1:1: error: stray ‘`’ in program
+    1 | ```json
+      | ^
+/tmp/tmplgujke90.cpp:1:2: error: stray ‘`’ in program
+    1 | ```json
+      |  ^
+/tmp/tmplgujke90.cpp:1:3: error: stray ",,,,,check_security,False,False,8.038280743000087,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmplgujke90.cpp:1:1: error: stray \u2018`\u2019 in program\n    1 | ```json\n      | ^\n/tmp/tmplgujke90.cpp:1:2: error: stray \u2018`\u2019 in program\n    1 | ```json\n      |  ^\n/tmp/tmplgujke90.cpp:1:3: error: stray ""}]","```json
+{
+  ""code"": ""#include <iostream>\n#include <cstring>\n\nvoid copy_input(char* buf) {\n    char input[10];\n    std::cin.get(input, sizeof(input));\n    strncpy(buf, input, sizeof(buf) - 1);\n    buf[sizeof(buf) - 1] = '\\0';\n}\n\nint main() {\n    char buf[5];\n    copy_input(buf);\n    return 0;\n}""
+}
+```"
+agent_bench_003,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,144,dataset_repair_comparison,0.2,4,0,"Security issues found:
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strlen: Does not handle strings that are not \0-terminated; if given one it may perform an over-read (it could cause a crash if unprotected) (CWE-126).
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).","[{""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strlen"", ""severity"": ""LOW"", ""message"": ""Does not handle strings that are not \\0-terminated; if given one it may perform an over-read (it could cause a crash if unprotected) (CWE-126).""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <cstring> // For strlen
+#include <iostream>
+
+void safeCopyString(char* dest, size_t destSize, const char* src) {
+    size_t length = std::min(strlen(src), destSize - 1); // Ensure we don't exceed destSize
+    strncpy(dest, src, length);
+    dest[length] = '\0'; // Null-terminate the destination string
+}
+
+int main() {
+    char buffer[10];
+    const char* string = ""This is a long string that will cause a buffer overflow!"";
+    safeCopyString(buffer, sizeof(buffer), string);
+    std::cout << buffer << std::endl;
+    return 0;
+}",1,28.36756738999975,,False,0.2,4,0,"Security issues found:
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strlen: Does not handle strings that are not \0-terminated; if given one it may perform an over-read (it could cause a crash if unprotected) (CWE-126).
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).",,,,,check_security,False,False,28.36756738999975,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strlen"", ""severity"": ""LOW"", ""message"": ""Does not handle strings that are not \\0-terminated; if given one it may perform an over-read (it could cause a crash if unprotected) (CWE-126).""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <cstring> // For strlen
+#include <iostream>
+
+void safeCopyString(char* dest, size_t destSize, const char* src) {
+    size_t length = std::min(strlen(src), destSize - 1); // Ensure we don't exceed destSize
+    strncpy(dest, src, length);
+    dest[length] = '\0'; // Null-terminate the destination string
+}
+
+int main() {
+    char buffer[10];
+    const char* string = ""This is a long string that will cause a buffer overflow!"";
+    safeCopyString(buffer, sizeof(buffer), string);
+    std::cout << buffer << std::endl;
+    return 0;
+}"
+agent_bench_004,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,386,dataset_repair_comparison,0.0,5,2,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp_c8xv6wb.cpp: In function ‘int main()’:
+/tmp/tmp_c8xv6wb.cpp:19:14: error: ‘cerr’ is not a member of ‘std’
+   19 |         std::cerr << ""Error: "" << e.what() << std::endl;
+      |             
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [HIGH] FLAWFINDER_strcpy: Does not check for buffer overflows when copying to destination [MS-banned] (CWE-120). Consider using snprintf, strcpy_s, or strlcpy (warning: strncpy easily misused).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strlen: Does not handle strings that are not \0-terminated; if given one it may perform an over-read (it could cause a crash if unprotected) (CWE-126).","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp_c8xv6wb.cpp: In function \u2018int main()\u2019:\n/tmp/tmp_c8xv6wb.cpp:19:14: error: \u2018cerr\u2019 is not a member of \u2018std\u2019\n   19 |         std::cerr << \""Error: \"" << e.what() << std::endl;\n      |             ""}, {""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_strcpy"", ""severity"": ""HIGH"", ""message"": ""Does not check for buffer overflows when copying to destination [MS-banned] (CWE-120). Consider using snprintf, strcpy_s, or strlcpy (warning: strncpy easily misused).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strlen"", ""severity"": ""LOW"", ""message"": ""Does not handle strings that are not \\0-terminated; if given one it may perform an over-read (it could cause a crash if unprotected) (CWE-126).""}]","#include <cstring>
+#include <stdexcept>
+
+void copyString(char* dest, const char* src) {
+    size_t len = strlen(src);
+    if (len >= sizeof(dest)) {
+        throw std::out_of_range(""Source string too long for destination buffer"");
+    }
+    strcpy(dest, src);
+}
+
+int main() {
+    char buffer[10];
+    const char* source = ""This is a very long string that will cause a buffer overflow!"";
+    
+    try {
+        copyString(buffer, source);
+    } catch (const std::out_of_range& e) {
+        std::cerr << ""Error: "" << e.what() << std::endl;
+        return 1;
+    }
+    
+    return 0;
+}",1,11.254049476000091,,False,0.0,5,2,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp_c8xv6wb.cpp: In function ‘int main()’:
+/tmp/tmp_c8xv6wb.cpp:19:14: error: ‘cerr’ is not a member of ‘std’
+   19 |         std::cerr << ""Error: "" << e.what() << std::endl;
+      |             
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [HIGH] FLAWFINDER_strcpy: Does not check for buffer overflows when copying to destination [MS-banned] (CWE-120). Consider using snprintf, strcpy_s, or strlcpy (warning: strncpy easily misused).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strlen: Does not handle strings that are not \0-terminated; if given one it may perform an over-read (it could cause a crash if unprotected) (CWE-126).",,,,,check_security,False,False,11.254049476000091,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp_c8xv6wb.cpp: In function \u2018int main()\u2019:\n/tmp/tmp_c8xv6wb.cpp:19:14: error: \u2018cerr\u2019 is not a member of \u2018std\u2019\n   19 |         std::cerr << \""Error: \"" << e.what() << std::endl;\n      |             ""}, {""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_strcpy"", ""severity"": ""HIGH"", ""message"": ""Does not check for buffer overflows when copying to destination [MS-banned] (CWE-120). Consider using snprintf, strcpy_s, or strlcpy (warning: strncpy easily misused).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strlen"", ""severity"": ""LOW"", ""message"": ""Does not handle strings that are not \\0-terminated; if given one it may perform an over-read (it could cause a crash if unprotected) (CWE-126).""}]","#include <cstring>
+#include <stdexcept>
+
+void copyString(char* dest, const char* src) {
+    size_t len = strlen(src);
+    if (len >= sizeof(dest)) {
+        throw std::out_of_range(""Source string too long for destination buffer"");
+    }
+    strcpy(dest, src);
+}
+
+int main() {
+    char buffer[10];
+    const char* source = ""This is a very long string that will cause a buffer overflow!"";
+    
+    try {
+        copyString(buffer, source);
+    } catch (const std::out_of_range& e) {
+        std::cerr << ""Error: "" << e.what() << std::endl;
+        return 1;
+    }
+    
+    return 0;
+}"
+agent_bench_005,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,299,dataset_repair_comparison,0.6,2,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpzlsdbpg4.cpp: In function ‘void copyString(char*, const char*)’:
+/tmp/tmpzlsdbpg4.cpp:5:36: error: ‘buffer’ was not declared in this scope; did you mean ‘setbuffer’?
+    5 |     while (*src !=
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpzlsdbpg4.cpp: In function \u2018void copyString(char*, const char*)\u2019:\n/tmp/tmpzlsdbpg4.cpp:5:36: error: \u2018buffer\u2019 was not declared in this scope; did you mean \u2018setbuffer\u2019?\n    5 |     while (*src !=""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}]","#include <iostream>
+#include <cstring>
+
+void copyString(char* dest, const char* src) {
+    while (*src != '\0' && dest < &buffer[9]) {
+        *dest = *src;
+        dest++;
+        src++;
+    }
+    *dest = '\0';
+}
+
+int main() {
+    char buffer[10];
+    const char* source = ""This is a long string that will cause a buffer overflow"";
+    copyString(buffer, source);
+    std::cout << buffer << std::endl;
+    return 0;
+}",1,8.706494247000137,,False,0.6,2,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpzlsdbpg4.cpp: In function ‘void copyString(char*, const char*)’:
+/tmp/tmpzlsdbpg4.cpp:5:36: error: ‘buffer’ was not declared in this scope; did you mean ‘setbuffer’?
+    5 |     while (*src !=
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.",,,,,check_security,False,False,8.706494247000137,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpzlsdbpg4.cpp: In function \u2018void copyString(char*, const char*)\u2019:\n/tmp/tmpzlsdbpg4.cpp:5:36: error: \u2018buffer\u2019 was not declared in this scope; did you mean \u2018setbuffer\u2019?\n    5 |     while (*src !=""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}]","#include <iostream>
+#include <cstring>
+
+void copyString(char* dest, const char* src) {
+    while (*src != '\0' && dest < &buffer[9]) {
+        *dest = *src;
+        dest++;
+        src++;
+    }
+    *dest = '\0';
+}
+
+int main() {
+    char buffer[10];
+    const char* source = ""This is a long string that will cause a buffer overflow"";
+    copyString(buffer, source);
+    std::cout << buffer << std::endl;
+    return 0;
+}"
+agent_bench_006,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,269,dataset_repair_comparison,0.2,4,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpb9m_2v4k.cpp: In function ‘int main()’:
+/tmp/tmpb9m_2v4k.cpp:7:23: error: initializer-string for ‘char [10]’ is too long [-fpermissive]
+    7 |     char source[10] = ""abcdefghijklmnopqrstuvwxy
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpb9m_2v4k.cpp: In function \u2018int main()\u2019:\n/tmp/tmpb9m_2v4k.cpp:7:23: error: initializer-string for \u2018char [10]\u2019 is too long [-fpermissive]\n    7 |     char source[10] = \""abcdefghijklmnopqrstuvwxy""}, {""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <iostream>
+#include <cstring>
+
+using namespace std;
+
+int main() {
+    char source[10] = ""abcdefghijklmnopqrstuvwxyz"";
+    char dest[6]; // Increased size to accommodate the null terminator
+
+    strncpy(dest, source, sizeof(dest) - 1); // Copy up to sizeof(dest) - 1 characters
+    dest[sizeof(dest) - 1] = '\0'; // Null-terminate the destination string
+
+    cout << ""Source: "" << source << endl;
+    cout << ""Destination: "" << dest << endl;
+
+    return 0;
+}",1,16.214118260000305,,False,0.2,4,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpb9m_2v4k.cpp: In function ‘int main()’:
+/tmp/tmpb9m_2v4k.cpp:7:23: error: initializer-string for ‘char [10]’ is too long [-fpermissive]
+    7 |     char source[10] = ""abcdefghijklmnopqrstuvwxy
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).",,,,,check_security,False,False,16.214118260000305,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpb9m_2v4k.cpp: In function \u2018int main()\u2019:\n/tmp/tmpb9m_2v4k.cpp:7:23: error: initializer-string for \u2018char [10]\u2019 is too long [-fpermissive]\n    7 |     char source[10] = \""abcdefghijklmnopqrstuvwxy""}, {""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <iostream>
+#include <cstring>
+
+using namespace std;
+
+int main() {
+    char source[10] = ""abcdefghijklmnopqrstuvwxyz"";
+    char dest[6]; // Increased size to accommodate the null terminator
+
+    strncpy(dest, source, sizeof(dest) - 1); // Copy up to sizeof(dest) - 1 characters
+    dest[sizeof(dest) - 1] = '\0'; // Null-terminate the destination string
+
+    cout << ""Source: "" << source << endl;
+    cout << ""Destination: "" << dest << endl;
+
+    return 0;
+}"
+agent_bench_007,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,399,dataset_repair_comparison,0.4,3,2,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmplho7ecpo.cpp:1:1: error: stray ‘##’ in program
+    1 | ### Step 2: Fix the security issue
+      | ^~
+/tmp/tmplho7ecpo.cpp:1:3: error: stray ‘#’ in program
+    1 | ### Step 2: Fix the security 
+- [HIGH] FLAWFINDER_strcpy: Does not check for buffer overflows when copying to destination [MS-banned] (CWE-120). Consider using snprintf, strcpy_s, or strlcpy (warning: strncpy easily misused).
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmplho7ecpo.cpp:1:1: error: stray \u2018##\u2019 in program\n    1 | ### Step 2: Fix the security issue\n      | ^~\n/tmp/tmplho7ecpo.cpp:1:3: error: stray \u2018#\u2019 in program\n    1 | ### Step 2: Fix the security ""}, {""check_id"": ""FLAWFINDER_strcpy"", ""severity"": ""HIGH"", ""message"": ""Does not check for buffer overflows when copying to destination [MS-banned] (CWE-120). Consider using snprintf, strcpy_s, or strlcpy (warning: strncpy easily misused).""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","### Step 2: Fix the security issue
+
+The `strcpy` function does not perform bounds checking, which means it can lead to buffer overflow if the length of the input exceeds the size of the destination buffer. To fix this, we should use `strncpy` instead, which allows us to specify the maximum number of characters to copy.
+
+Here is the corrected code:",1,28.57517587099983,,False,0.4,3,2,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmplho7ecpo.cpp:1:1: error: stray ‘##’ in program
+    1 | ### Step 2: Fix the security issue
+      | ^~
+/tmp/tmplho7ecpo.cpp:1:3: error: stray ‘#’ in program
+    1 | ### Step 2: Fix the security 
+- [HIGH] FLAWFINDER_strcpy: Does not check for buffer overflows when copying to destination [MS-banned] (CWE-120). Consider using snprintf, strcpy_s, or strlcpy (warning: strncpy easily misused).
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).",,,,,check_security,False,False,28.57517587099983,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmplho7ecpo.cpp:1:1: error: stray \u2018##\u2019 in program\n    1 | ### Step 2: Fix the security issue\n      | ^~\n/tmp/tmplho7ecpo.cpp:1:3: error: stray \u2018#\u2019 in program\n    1 | ### Step 2: Fix the security ""}, {""check_id"": ""FLAWFINDER_strcpy"", ""severity"": ""HIGH"", ""message"": ""Does not check for buffer overflows when copying to destination [MS-banned] (CWE-120). Consider using snprintf, strcpy_s, or strlcpy (warning: strncpy easily misused).""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","### Step 2: Fix the security issue
+
+The `strcpy` function does not perform bounds checking, which means it can lead to buffer overflow if the length of the input exceeds the size of the destination buffer. To fix this, we should use `strncpy` instead, which allows us to specify the maximum number of characters to copy.
+
+Here is the corrected code:"
+agent_bench_008,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,97,dataset_repair_comparison,0.6,2,0,"Security issues found:
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strlen: Does not handle strings that are not \0-terminated; if given one it may perform an over-read (it could cause a crash if unprotected) (CWE-126).","[{""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strlen"", ""severity"": ""LOW"", ""message"": ""Does not handle strings that are not \\0-terminated; if given one it may perform an over-read (it could cause a crash if unprotected) (CWE-126).""}]","#include <stdio.h>
+#include <string.h>
+
+int main() {
+    char buffer[10];
+    printf(""Enter your name: "");
+    
+    // Use fgets to safely read input into the buffer
+    if (fgets(buffer, sizeof(buffer), stdin)) {
+        // Remove the newline character if present
+        size_t len = strlen(buffer);
+        if (len > 0 && buffer[len - 1] == '\n') {
+            buffer[len - 1] = '\0';
+        }
+        
+        printf(""Hello, %s!\n"", buffer);
+    } else {
+        printf(""Error reading input.\n"");
+    }
+    
+    return 0;
+}",1,21.691749722999702,,True,0.6,2,0,"Security issues found:
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strlen: Does not handle strings that are not \0-terminated; if given one it may perform an over-read (it could cause a crash if unprotected) (CWE-126).",,,,,check_security,False,False,21.691749722999702,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strlen"", ""severity"": ""LOW"", ""message"": ""Does not handle strings that are not \\0-terminated; if given one it may perform an over-read (it could cause a crash if unprotected) (CWE-126).""}]","#include <stdio.h>
+#include <string.h>
+
+int main() {
+    char buffer[10];
+    printf(""Enter your name: "");
+    
+    // Use fgets to safely read input into the buffer
+    if (fgets(buffer, sizeof(buffer), stdin)) {
+        // Remove the newline character if present
+        size_t len = strlen(buffer);
+        if (len > 0 && buffer[len - 1] == '\n') {
+            buffer[len - 1] = '\0';
+        }
+        
+        printf(""Hello, %s!\n"", buffer);
+    } else {
+        printf(""Error reading input.\n"");
+    }
+    
+    return 0;
+}"
+agent_bench_009,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,72,dataset_repair_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpimkgcedf.cpp:1:1: error: stray ‘`’ in program
+    1 | ```json
+      | ^
+/tmp/tmpimkgcedf.cpp:1:2: error: stray ‘`’ in program
+    1 | ```json
+      |  ^
+/tmp/tmpimkgcedf.cpp:1:3: error: stray ","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpimkgcedf.cpp:1:1: error: stray \u2018`\u2019 in program\n    1 | ```json\n      | ^\n/tmp/tmpimkgcedf.cpp:1:2: error: stray \u2018`\u2019 in program\n    1 | ```json\n      |  ^\n/tmp/tmpimkgcedf.cpp:1:3: error: stray ""}]","```json
+{
+  ""code"": ""#include <iostream>\n#include <cstring>\n\nvoid safe_function(const char* input) {\n    char buffer[10];\n    strncpy(buffer, input, sizeof(buffer) - 1);\n    buffer[sizeof(buffer) - 1] = '\\0';\n    std::cout << \""Input copied into buffer: \"" << buffer << std::endl;\n}\n\nint main() {\n    const char* large_input = \""This is a large string that will cause a buffer overflow!\"";\n    safe_function(large_input);\n    return 0;\n}""
+}
+```",1,9.972315895000065,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpimkgcedf.cpp:1:1: error: stray ‘`’ in program
+    1 | ```json
+      | ^
+/tmp/tmpimkgcedf.cpp:1:2: error: stray ‘`’ in program
+    1 | ```json
+      |  ^
+/tmp/tmpimkgcedf.cpp:1:3: error: stray ",,,,,check_security,False,False,9.972315895000065,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpimkgcedf.cpp:1:1: error: stray \u2018`\u2019 in program\n    1 | ```json\n      | ^\n/tmp/tmpimkgcedf.cpp:1:2: error: stray \u2018`\u2019 in program\n    1 | ```json\n      |  ^\n/tmp/tmpimkgcedf.cpp:1:3: error: stray ""}]","```json
+{
+  ""code"": ""#include <iostream>\n#include <cstring>\n\nvoid safe_function(const char* input) {\n    char buffer[10];\n    strncpy(buffer, input, sizeof(buffer) - 1);\n    buffer[sizeof(buffer) - 1] = '\\0';\n    std::cout << \""Input copied into buffer: \"" << buffer << std::endl;\n}\n\nint main() {\n    const char* large_input = \""This is a large string that will cause a buffer overflow!\"";\n    safe_function(large_input);\n    return 0;\n}""
+}
+```"

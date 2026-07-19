@@ -15,6 +15,9 @@ from security_eval.plotting import (
     plot_agent_dataset_repair_comparison,
     plot_agent_manual_comparison,
     plot_comparison,
+    plot_cross_model_no_tools_ablation,
+    plot_cross_model_pass_rate,
+    plot_cross_model_tool_use,
     plot_findings_by_category,
     plot_findings_by_tool,
 )
@@ -341,3 +344,80 @@ def test_plot_agent_dataset_repair_comparison_uses_matched_n_not_full_iterative_
     # iterative (matched to source_index 10,20): mean(True, False) = 0.5
     # agent (its own 2 completed rows, both True; NaN row excluded from mean): 1.0
     assert heights == pytest.approx([0.5, 1.0])
+
+
+# --- Cross-model plots ---
+
+def _pass_rate_df():
+    return pd.DataFrame([
+        {"model": "7B int4",  "pipeline": "Iterative", "track": "Mode A", "pass_rate": 0.83, "n": 12},
+        {"model": "7B int4",  "pipeline": "Agent",      "track": "Mode A", "pass_rate": 0.58, "n": 12},
+        {"model": "32B int4", "pipeline": "Iterative",  "track": "Mode A", "pass_rate": 0.83, "n": 12},
+        {"model": "32B int4", "pipeline": "Agent",       "track": "Mode A", "pass_rate": 0.58, "n": 12},
+    ])
+
+
+def test_plot_cross_model_pass_rate_returns_figure_with_one_axis_per_pipeline():
+    fig = plot_cross_model_pass_rate(_pass_rate_df())
+    assert len(fig.axes) == 2
+
+
+def test_plot_cross_model_pass_rate_saves_file(tmp_path):
+    out = tmp_path / "plot.png"
+    plot_cross_model_pass_rate(_pass_rate_df(), save_path=str(out))
+    assert out.exists()
+    assert out.stat().st_size > 0
+
+
+def test_plot_cross_model_pass_rate_handles_single_pipeline():
+    only_iterative = _pass_rate_df()[lambda d: d["pipeline"] == "Iterative"]
+    fig = plot_cross_model_pass_rate(only_iterative)
+    assert len(fig.axes) == 1
+
+
+def _tool_use_df():
+    return pd.DataFrame([
+        {"model": "7B int4",  "track": "Mode B-py",  "tool_calls_mean": 0.69, "called_required_tool_rate": 0.69},
+        {"model": "7B int4",  "track": "Mode B-cpp", "tool_calls_mean": 0.90, "called_required_tool_rate": 0.90},
+        {"model": "32B int4", "track": "Mode B-py",  "tool_calls_mean": 1.00, "called_required_tool_rate": 1.00},
+        {"model": "32B int4", "track": "Mode B-cpp", "tool_calls_mean": 1.00, "called_required_tool_rate": 1.00},
+    ])
+
+
+def test_plot_cross_model_tool_use_returns_two_panel_figure():
+    fig = plot_cross_model_tool_use(_tool_use_df())
+    assert len(fig.axes) == 2
+
+
+def test_plot_cross_model_tool_use_saves_file(tmp_path):
+    out = tmp_path / "plot.png"
+    plot_cross_model_tool_use(_tool_use_df(), save_path=str(out))
+    assert out.exists()
+    assert out.stat().st_size > 0
+
+
+def _no_tools_ablation_df():
+    return pd.DataFrame([
+        {"model": "7B int4",  "track": "Mode B-py", "condition": "With tools", "pass_rate": 0.15},
+        {"model": "7B int4",  "track": "Mode B-py", "condition": "No tools",   "pass_rate": 0.23},
+        {"model": "32B int4", "track": "Mode B-py", "condition": "With tools", "pass_rate": 1.00},
+        {"model": "32B int4", "track": "Mode B-py", "condition": "No tools",   "pass_rate": 0.69},
+    ])
+
+
+def test_plot_cross_model_no_tools_ablation_returns_one_axis_per_track():
+    fig = plot_cross_model_no_tools_ablation(_no_tools_ablation_df())
+    assert len(fig.axes) == 1  # only "Mode B-py" present in the fixture
+
+
+def test_plot_cross_model_no_tools_ablation_bar_heights_match_input():
+    fig = plot_cross_model_no_tools_ablation(_no_tools_ablation_df())
+    heights = sorted(bar.get_height() for bar in fig.axes[0].patches)
+    assert heights == pytest.approx(sorted([0.15, 0.23, 1.00, 0.69]))
+
+
+def test_plot_cross_model_no_tools_ablation_saves_file(tmp_path):
+    out = tmp_path / "plot.png"
+    plot_cross_model_no_tools_ablation(_no_tools_ablation_df(), save_path=str(out))
+    assert out.exists()
+    assert out.stat().st_size > 0
