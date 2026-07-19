@@ -1,11 +1,6 @@
-"""cppcheck wrapper - static analysis for C/C++ memory-safety issues.
+"""cppcheck wrapper, static analysis for C/C++ memory-safety issues.
 
-A third, independent check for C++ (alongside Custom Checks and Semgrep) -
-cppcheck's data-flow analysis catches classes of bugs (out-of-bounds access,
-use-after-free, null dereference) that neither a regex nor Semgrep's
-pattern-matching rules reliably see. Gracefully returns an empty list if not
-installed, or on any error running it - same fallback contract as
-bandit_check.py/semgrep_check.py.
+A third, independent check for C++ (alongside Custom Checks and Semgrep)
 """
 from __future__ import annotations
 
@@ -14,25 +9,21 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-# cppcheck also reports style/performance noise (e.g. "variable could be
-# const") - only security-relevant ids are kept here. Matched by substring
-# since exact ids (e.g. "arrayIndexOutOfBoundsCond") vary by condition.
+# Only security-relevant ids
 SECURITY_RELEVANT_SUBSTRINGS = (
     "OutOfBounds", "outOfBounds", "bufferAccess", "arrayIndex", "negativeIndex",
     "nullPointer", "nullPtr",
     "useAfterFree", "doubleFree", "deallocuse", "deallocDealloc", "memleak", "resourceLeak",
     "uninitvar", "uninitMemberVar", "uninitdata", "uninitStructMember",
-    "overflow",  # e.g. integerOverflow, pointerOutOfBounds
+    "overflow",
 )
 
 _SEVERITY_MAP = {"error": "HIGH", "warning": "MEDIUM"}
 
 
 def _filter_and_map_lines(lines: list) -> list:
-    """Parses `--template={id}:{severity}:{message}` lines into findings,
-    keeping only security-relevant check ids at error/warning severity -
-    split out from run_cppcheck_if_available() so the curation logic is
-    testable without a real cppcheck subprocess."""
+    """Parses `--template={id}:{severity}:{message}` lines into findings.
+    Split out from run_cppcheck_if_available() so the filtering logic is testable."""
     findings = []
     for line in lines:
         parts = line.split(":", 2)

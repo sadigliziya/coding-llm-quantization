@@ -1,10 +1,7 @@
 """
 Cross-model security plots: pass rate, agent tool-use behavior, and the
-no-tools ablation, compared across all 4 evaluated model variants side by
-side. Unlike security_eval/iterative/make_plots.py (one model's own
-results/plots dir), this reads the already-downloaded per-model CSVs under
-security_eval/Result_LLM/ directly - no server, no model, no Kaggle GPU
-needed, since all raw data is already on disk.
+no-tools ablation across all 4 model variants. Reads per-model CSVs from
+security_eval/Result_LLM/ . No server or GPU needed.
 
     python security_eval/plot_cross_model_results.py
 
@@ -32,8 +29,7 @@ from security_eval.plotting import (  # noqa: E402
 RESULT_LLM_DIR = THIS_DIR / "Result_LLM"
 PLOTS_DIR = THIS_DIR / "plots_cross_model"
 
-# Folder name (under Result_LLM/) -> short display label. Order here is the
-# order models appear on every plot's x-axis.
+# Folder name 
 MODELS = [
     ("qwen2.5 coder 7B instruct",          "7B unquantized"),
     ("qwen 2.5 coder 7B instruct int8",    "7B int8"),
@@ -41,11 +37,6 @@ MODELS = [
     ("qwen 2.5 coder 32B instruct int4",   "32B int4"),
 ]
 
-# Pastel blue/purple palette. Edit these to restyle without touching
-# plotting.py - keys match what each plot_cross_model_*() function looks up
-# (track name for pass-rate/tool-use, "final"/"initial" for the with/without-
-# tools ablation, mirroring the existing colors={"initial":..., "final":...}
-# convention used by plot_comparison()/make_plots.py).
 PASTEL_BLUE      = "#AEC6E8"
 PASTEL_PURPLE    = "#C3AEDD"
 PASTEL_GREEN     = "#B8E0C8"
@@ -55,9 +46,7 @@ TRACK_COLORS = {
     "Mode B-py":  PASTEL_PURPLE,
     "Mode B-cpp": PASTEL_GREEN,
 }
-# Separate mapping for the tool-use plot: it only ever shows Mode B-py/-cpp
-# (Mode A never involves a tool call), so reusing TRACK_COLORS put both bars
-# in purple/lavender - too close to tell apart. Blue vs. purple here instead.
+
 TOOL_USE_COLORS = {
     "Mode B-py":  PASTEL_BLUE,
     "Mode B-cpp": PASTEL_PURPLE,
@@ -67,24 +56,18 @@ ABLATION_COLORS = {
     "initial": PASTEL_PURPLE,  # "No tools"
 }
 
-# Presentation-only relabeling of the pass-rate plot's track names - the
-# report chapters use "Mode A"/"Mode B-py"/"Mode B-cpp" throughout, but the
-# slides skip that terminology to save explanation time. Kept separate from
-# TRACK_COLORS/the report PNG so security_eval/experiments_results.md's
-# figure reference isn't affected.
 PRESENTATION_TRACK_LABELS = {
     "Mode A":     "Code Generation",
     "Mode B-py":  "Python Repair",
     "Mode B-cpp": "C++ Repair",
 }
+
 PRESENTATION_TRACK_COLORS = {
     PRESENTATION_TRACK_LABELS["Mode A"]:     PASTEL_BLUE,
     PRESENTATION_TRACK_LABELS["Mode B-py"]:  PASTEL_PURPLE,
     PRESENTATION_TRACK_LABELS["Mode B-cpp"]: PASTEL_GREEN,
 }
-# Same relabeling, but matched to TOOL_USE_COLORS's 2-color (blue/purple)
-# scheme instead of the 3-color pass-rate one - the tool-use plot never
-# shows "Code Generation" (Mode A never involves a tool call).
+
 PRESENTATION_TOOL_USE_COLORS = {
     PRESENTATION_TRACK_LABELS["Mode B-py"]:  PASTEL_BLUE,
     PRESENTATION_TRACK_LABELS["Mode B-cpp"]: PASTEL_PURPLE,
@@ -92,9 +75,8 @@ PRESENTATION_TOOL_USE_COLORS = {
 
 
 def _glob_one(pattern: str) -> Path:
-    """Resolves a glob pattern to exactly one file - the agent/protection_function
-    and *_no_tools CSVs carry a per-download numeric suffix (e.g. "(15)")
-    that varies by model, so the exact filename can't be hardcoded."""
+    """Resolves a glob to exactly one file. Needed because per-download numeric
+    suffixes vary by model, so exact filenames can't be hardcoded."""
     matches = glob.glob(pattern)
     if not matches:
         raise FileNotFoundError(f"No file matches: {pattern}")
@@ -109,11 +91,9 @@ def _pass_rate(csv_path: Path) -> tuple[float, int]:
 
 
 def _build_pass_rate_df() -> pd.DataFrame:
-    """One row per (model, pipeline, track) - final_passed mean for each of
-    the 3 primary tracks, both pipelines. Agent numbers come from
-    agent/protection_function/ - the shipped configuration (regression
-    protection active), not the older agent/ baseline (see
-    security/security_report_and_presentation_plan.md Section 4.6)."""
+    """One row per (model, pipeline, track). Agent numbers come from
+    agent/protection_function/ (the shipped config), not the older agent/
+    baseline """
     rows = []
     for folder, label in MODELS:
         base = RESULT_LLM_DIR / folder
@@ -137,11 +117,8 @@ def _build_pass_rate_df() -> pd.DataFrame:
 
 
 def _build_tool_use_df() -> pd.DataFrame:
-    """One row per (model, track) - Mode B only, since Mode A never involves
-    a tool call (see security/README.md's "Task design" section: the
-    hand-written Mode-A agent tasks ask the model to write code AND call a
-    tool in one generation, but every model under test always skips the
-    call there - tool_calls is 0 on every Mode-A row for every model)."""
+    """One row per (model, track), Mode B only. Mode A is excluded because
+    every model always skips tool calls there (tool_calls == 0 on every row)."""
     rows = []
     for folder, label in MODELS:
         agent_final = RESULT_LLM_DIR / folder / "agent" / "protection_function"
@@ -161,13 +138,9 @@ def _build_tool_use_df() -> pd.DataFrame:
 
 
 def _build_no_tools_ablation_df() -> pd.DataFrame:
-    """One row per (model, track, condition). "With tools" uses the agent/
-    BASELINE csvs (agent/results_security_agent*.csv), not the
-    protection_function/ ones - the no-tools runs were generated and
-    compared against that baseline (see security/security_report_and_
-    presentation_plan.md Section 8), so pairing the no-tools condition with
-    protection_function's later numbers would compare across two different
-    code/environment versions instead of an isolated tools-vs-no-tools A/B."""
+    """One row per (model, track, condition). "With tools" uses agent/ baseline
+    CSVs (not protection_function/) to match the no-tools runs, which were
+    generated against that baseline."""
     rows = []
     for folder, label in MODELS:
         agent = RESULT_LLM_DIR / folder / "agent"
@@ -221,10 +194,7 @@ def main() -> None:
                                         save_path=str(PLOTS_DIR / "cross_model_no_tools_ablation.png"))
     print(f"Plot saved: {PLOTS_DIR / 'cross_model_no_tools_ablation.png'}")
 
-    # Presentation drops "Code Generation" (Mode A): tool_calls is 0 there for
-    # every model (Mode A never involves a tool call, see agent/tasks.py), so
-    # that panel never illustrates a tools-vs-no-tools effect and only spends
-    # slide space on a track that raises "why is this flat?" questions.
+    # Presentation drops "Code Generation"
     no_tools_presentation_df = no_tools_df[no_tools_df["track"] != "Mode A"].copy()
     no_tools_presentation_df["track"] = no_tools_presentation_df["track"].map(PRESENTATION_TRACK_LABELS)
     plot_cross_model_no_tools_ablation(no_tools_presentation_df, colors=ABLATION_COLORS, caption=None,

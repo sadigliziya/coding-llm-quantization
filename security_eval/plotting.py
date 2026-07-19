@@ -1,9 +1,6 @@
 """
-Plotting, decoupled from the experiment run. Pure functions that take an
-already-computed DataFrame (e.g. loaded back from a saved results_*.csv) and
-optional style parameters, and return a Figure. Changing colors/style is then
-just a matter of re-running security/make_plots.py against the saved CSVs -
-no server, no model, no re-running the experiment.
+Plotting helpers, pure functions over DataFrames, decoupled from experiment runs.
+Re-run make_plots.py against saved CSVs to restyle without touching the model.
 """
 from __future__ import annotations
 
@@ -12,10 +9,7 @@ import json
 import matplotlib.pyplot as plt
 import pandas as pd
 
-# check_id prefixes match each wrapper module's own naming (custom_checks.py,
-# bandit_check.py, semgrep_check.py, cppcheck_check.py, dlint_check.py,
-# flawfinder_check.py), so the tool that produced a finding can be read
-# straight off its check_id.
+# check_id prefixes match each wrapper module's own naming 
 _TOOL_PREFIXES = {
     "CUSTOM": "Custom Checks", "BANDIT": "Bandit", "SEMGREP": "Semgrep",
     "CPPCHECK": "cppcheck", "DLINT": "dlint", "FLAWFINDER": "flawfinder",
@@ -23,25 +17,13 @@ _TOOL_PREFIXES = {
 
 
 def _place_caption(fig: plt.Figure, caption: str) -> None:
-    """Grows fig vertically and draws an italic caption in the new strip
-    below the axes. Must run AFTER fig.tight_layout() (which sizes the
-    original bottom margin just wide enough for the x-tick labels) -
-    fig.subplotpars.bottom * original_height is that already-reserved,
-    tick-label-sized margin, so this ADDS the caption's own height on top of
-    it rather than replacing it (replacing it - e.g. a bare fig.text() at a
-    fixed negative y-fraction - collides with multi-line x-tick labels like
-    "Iterative\\nrepair loop", since tight_layout() no longer knows about the
-    caption)."""
+    """Grows fig vertically and draws an italic caption below the axes.."""
     width_in, base_height_in = fig.get_size_inches()
     base_bottom_in = fig.subplotpars.bottom * base_height_in
     extra_in = 0.20 * (caption.count("\n") + 1) + 0.15
     new_height_in = base_height_in + extra_in
     fig.set_size_inches(width_in, new_height_in, forward=True)
     fig.subplots_adjust(bottom=(base_bottom_in + extra_in) / new_height_in)
-    # The caption's own dedicated band is the newly added [0, extra_in]
-    # strip at the very bottom - base_bottom_in (the ORIGINAL tick-label
-    # margin) still sits directly below the axes, unchanged in absolute
-    # inches, so the caption must start below THAT, not at its boundary.
     fig.text(0.5, extra_in / new_height_in - 0.01, caption,
               ha="center", va="top", fontsize=8, style="italic")
 
@@ -188,13 +170,9 @@ def plot_comparison(df_manual: pd.DataFrame, df_benchmark: pd.DataFrame,
 
 def _agent_style_comparison_figure(dfs: list, styles: list, title: str, cost_label: str,
                                     colors: dict | None, caption: str | None) -> plt.Figure:
-    """Shared 2-panel (pass rate + avg model calls) bar-chart builder for
-    plot_agent_manual_comparison()/plot_agent_dataset_repair_comparison() -
-    both compare the same two things (Iterative repair loop vs. Tool-calling
-    agent), just on different task sets (Mode A vs. Mode B), so the drawing
-    code is identical. Both dfs must have final_passed and model_calls_total
-    (a shared column across both pipelines' result rows - see
-    security/improvement_tickets_phase20.md's I10)."""
+    """Shared 2-panel builder for Mode A and Mode B pipeline comparisons.
+    Both compare Iterative vs. Agent on pass rate and avg model calls,
+    only the task set differs. All dfs need final_passed and model_calls_total."""
     colors = colors or {}
     color_keys = ["initial", "final", "benchmark"][:len(dfs)]
     fig, axes = plt.subplots(1, 2, figsize=(8, 5))
@@ -236,11 +214,8 @@ _REGRESSION_PROTECTION_CAPTION = (
 
 def plot_agent_manual_comparison(iterative_df: pd.DataFrame, agent_df: pd.DataFrame,
                                   colors: dict | None = None, save_path: str | None = None):
-    """Mode A (manual_generation_comparison): both pipelines generate their
-    own code from the same SECURITY_TASKS/AGENT_ALL_TASKS prompt - the
-    iterative pipeline calls detect_security()/verify_security() from
-    outside and builds a repair prompt, the agent calls
-    check_security/verify_security_fix itself during generation."""
+    """Mode A comparison: both pipelines generate code from the same 10 hand-written
+    prompts; only orchestration differs (external check→repair loop vs. model-driven tool calls)."""
     caption = (
         "What this shows: both pipelines write their own code from the same 10 hand-written\n"
         "prompts - the only difference is orchestration (code-driven check->repair loop vs. the\n"
@@ -262,16 +237,10 @@ def plot_agent_manual_comparison(iterative_df: pd.DataFrame, agent_df: pd.DataFr
 
 
 def _match_by_source_index(iterative_df: pd.DataFrame, agent_df: pd.DataFrame) -> pd.DataFrame:
-    """Restricts iterative_df to only the rows whose source_index also
-    appears (non-null) in agent_df - so a mean computed over both sides
-    covers the EXACT same underlying dataset samples, not just "however many
-    each side happened to complete". Without this, agent-side timeouts
-    (run_task_guarded()'s fallback rows have no source_index) silently
-    shrink the agent's sample relative to the iterative side's full one -
-    the pass-rate bars would still be individually correct, but not computed
-    over identical n, weakening the "sample-matched" comparison's point.
-    Falls back to iterative_df unchanged if either side has no source_index
-    column (e.g. an older CSV) or agent_df has no valid source_index at all."""
+    """Restricts iterative_df to rows whose source_index also appears in agent_df,
+    so both sides are averaged over the exact same dataset samples. Agent-side timeouts
+    produce rows with no source_index and would otherwise silently shrink the agent's
+    sample. Falls back to iterative_df unchanged if either side lacks the column."""
     if "source_index" not in iterative_df.columns or "source_index" not in agent_df.columns:
         return iterative_df
     agent_indices = set(agent_df["source_index"].dropna().astype(int))
@@ -283,19 +252,9 @@ def _match_by_source_index(iterative_df: pd.DataFrame, agent_df: pd.DataFrame) -
 
 def plot_agent_dataset_repair_comparison(iterative_df: pd.DataFrame, agent_df: pd.DataFrame,
                                           colors: dict | None = None, save_path: str | None = None):
-    """Mode B (dataset_repair_comparison): both pipelines start from the SAME
-    already-vulnerable dataset code (matching source_index - see I6-I8/I10 in
-    security/improvement_tickets_phase20.md) and repair it. Unlike Mode A,
-    this is a genuinely sample-matched comparison, not just the same task
-    category - previously the iterative "benchmark" generated fresh code
-    from the dataset's question while the agent "benchmark" repaired the
-    dataset's rejected code directly, so the two were never comparable.
-
-    iterative_df is filtered down to agent_df's matched source_index set
-    (_match_by_source_index()) before averaging, so a run where the agent
-    timed out on some samples doesn't compare the iterative side's FULL
-    sample against the agent's SHRUNKEN one - both bars are computed over
-    the identical, exact sample set."""
+    """MMode B comparison: both pipelines repair the same already-vulnerable dataset code,
+    matched by source_index. iterative_df is filtered to agent_df's matched rows before
+    averaging, so agent-side timeouts don't create unequal sample sizes."""
     matched_iterative_df = _match_by_source_index(iterative_df, agent_df)
     caption = (
         "What this shows: both pipelines start from the IDENTICAL already-vulnerable code\n"
@@ -318,11 +277,9 @@ def plot_agent_dataset_repair_comparison(iterative_df: pd.DataFrame, agent_df: p
     return fig
 
 
-# --- Cross-model plots (security_eval/plot_cross_model_results.py) ---
-# Unlike the plots above, these compare all 4 model variants side by side on
-# one figure, so they take a tidy long-format DataFrame already aggregated
-# across the per-model CSVs under security_eval/Result_LLM/, rather than a
-# single model's raw results_*.csv.
+# --- Cross-model plots (plot_cross_model_results.py) ---
+# These compare all 4 model variants side by side using long-format DataFrames
+# pre-aggregated from per-model CSVs under Result_LLM/.
 
 _CROSS_MODEL_PASS_RATE_CAPTION = (
     "What this shows: security pass rate per model and track, for the iterative pipeline\n"
@@ -335,13 +292,8 @@ _CROSS_MODEL_PASS_RATE_CAPTION = (
 def plot_cross_model_pass_rate(df: pd.DataFrame, colors: dict | None = None,
                                 save_path: str | None = None,
                                 caption: str | None = _CROSS_MODEL_PASS_RATE_CAPTION):
-    """4-model pass-rate comparison, one panel per pipeline. df must have
-    columns model/pipeline/track/pass_rate - pipeline is "Iterative" or
-    "Agent", track is e.g. "Mode A"/"Mode B-py"/"Mode B-cpp" (see
-    plot_cross_model_results.py's _pass_rate_row() for how this is built).
-    caption defaults to the report caption (which names Mode A/B); pass a
-    different string (e.g. for a presentation using relabeled tracks) or
-    None to omit it."""
+    """4-model pass-rate comparison, one panel per pipeline. df needs
+    model/pipeline/track/pass_rate columns. Pass caption=None to omit it."""
     pipelines = [p for p in ["Iterative", "Agent"] if p in df["pipeline"].unique()]
     fig, axes = plt.subplots(1, len(pipelines), figsize=(6 * len(pipelines), 5), squeeze=False)
     axes = axes[0]
@@ -391,12 +343,8 @@ def plot_cross_model_tool_use(df: pd.DataFrame, colors: dict | None = None,
                                save_path: str | None = None,
                                title: str = "Agent Tool-Use Behavior by Model (Mode B)",
                                caption: str | None = _CROSS_MODEL_TOOL_USE_CAPTION):
-    """4-model agent tool-use comparison. df must have columns
-    model/track/tool_calls_mean/called_required_tool_rate (Mode B tracks
-    only - Mode A never involves a tool call, see agent/tasks.py).
-    title/caption default to the report versions (which name Mode B); pass
-    overrides (e.g. for a presentation using relabeled tracks) or
-    caption=None to omit it."""
+    """4-model agent tool-use comparison (Mode B only — Mode A never involves tool calls).
+    df needs model/track/tool_calls_mean/called_required_tool_rate columns."""
     models = list(df["model"].unique())
     tracks = list(df["track"].unique())
     n_tracks = len(tracks)
@@ -451,11 +399,9 @@ _CROSS_MODEL_NO_TOOLS_CAPTION = (
 def plot_cross_model_no_tools_ablation(df: pd.DataFrame, colors: dict | None = None,
                                         save_path: str | None = None,
                                         caption: str | None = _CROSS_MODEL_NO_TOOLS_CAPTION):
-    """4-model with-tools-vs-no-tools ablation, one panel per track. df must
-    have columns model/track/condition/pass_rate - condition is "With tools"
-    or "No tools". Panel titles come directly from the track column values,
-    so relabel df["track"] before calling this for a presentation version.
-    caption defaults to the report caption; pass None to omit it."""
+    """4-model with-vs-without-tools ablation, one panel per track. df needs
+    model/track/condition/pass_rate columns; condition is "With tools" or "No tools".
+    Relabel df["track"] before calling for presentation versions. Pass caption=None to omit."""
     tracks = list(df["track"].unique())
     fig, axes = plt.subplots(1, len(tracks), figsize=(6 * len(tracks), 5), squeeze=False)
     axes = axes[0]

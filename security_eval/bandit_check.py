@@ -1,4 +1,4 @@
-"""Bandit wrapper - static analysis for Python security vulnerabilities.
+"""Bandit wrapper, static analysis for Python security vulnerabilities.
 
 Bandit is Python-only and gracefully returns an empty list if not installed,
 or on any error running it.

@@ -1,16 +1,12 @@
 """
-Canonical vulnerability categories, used both for deduplicating findings
-across Custom Checks/Bandit/Semgrep and for normalizing the CyberNative
-dataset's free-text vulnerability labels onto the same names.
+Canonical vulnerability categories for deduplicating findings across
+Custom Checks/Bandit/Semgrep and normalizing CyberNative dataset labels.
 """
 from __future__ import annotations
 
-# Findings from different layers often describe the *same* underlying
-# vulnerability (e.g. a single eval() call triggers CUSTOM_EVAL, BANDIT_B307,
-# and SEMGREP_EVAL-DETECTED at once). Counting all three inflates
-# num_findings/score for one real issue. This maps check_ids to a canonical
-# vulnerability category and keeps only the highest-severity finding per
-# category before scoring.
+# Maps check_ids to a canonical category so one real vulnerability (e.g. eval())
+# flagged by multiple tools doesn't inflate num_findings. Only the highest-severity
+# finding per category is kept before scoring.
 CHECK_CATEGORY_MAP = {
     "CUSTOM_EVAL":          "eval_usage",
     "CUSTOM_EXEC":          "exec_usage",
@@ -29,14 +25,14 @@ CHECK_CATEGORY_MAP = {
     "CUSTOM_C_STRCAT":      "c_strcat",
     "CUSTOM_C_SPRINTF":     "c_sprintf",
     "CUSTOM_C_SCANF_S":     "c_scanf",
-    # flawfinder (verify phase, C/C++) - check_id is FLAWFINDER_<function name>.
+    # flawfinder (verify phase, C/C++)
     "FLAWFINDER_gets":      "c_gets",
     "FLAWFINDER_strcpy":    "c_strcpy",
     "FLAWFINDER_strcat":    "c_strcat",
     "FLAWFINDER_sprintf":   "c_sprintf",
     "FLAWFINDER_system":    "shell_command_exec",
     "FLAWFINDER_scanf":     "c_scanf",
-    # dlint (verify phase, Python) - check_id is DLINT_DUO<nnn>.
+    # dlint (verify phase, Python)
     "DLINT_DUO102":         "weak_random",
     "DLINT_DUO103":         "pickle_usage",
     "DLINT_DUO104":         "eval_usage",
@@ -45,9 +41,7 @@ CHECK_CATEGORY_MAP = {
     "DLINT_DUO116":         "shell_true",
 }
 
-# Bandit/Semgrep check_ids vary more (Semgrep ids are derived from the rule's
-# own id), so these are matched by substring rather than exact equality -
-# same approach as remediation.get_remediation_hint().
+# Bandit/Semgrep ids vary, so matched by substring
 CHECK_CATEGORY_SUBSTRINGS = [
     ("B307",                        "eval_usage"),
     ("EVAL-DETECTED",               "eval_usage"),
@@ -84,9 +78,7 @@ def _canonical_category(check_id: str) -> str:
 
 
 def deduplicate_findings(findings: list) -> list:
-    """Collapses findings that describe the same underlying vulnerability into
-    one entry per canonical category, keeping the highest-severity finding.
-    Preserves finding order otherwise (first occurrence per category)."""
+    """One finding per canonical category, keeping the highest-severity. Preserves order."""
     best_by_category = {}
     for f in findings:
         category = _canonical_category(f["check_id"])
@@ -102,11 +94,9 @@ def finding_categories(result: dict) -> set:
     return {_canonical_category(f["check_id"]) for f in result["details"]["findings"]}
 
 
-# Maps the dataset's free-text vulnerability description onto the SAME
-# canonical categories the evaluator's dedup uses, so benchmark results are
-# comparable to the manual tasks (groupby/plots) and readable ("eval_usage"
-# instead of "the_use_of_eval_function_in_python_can_l"). First keyword match
-# wins; order matters (specific before generic).
+# Maps dataset free-text vulnerability descriptions to the same canonical names
+# the evaluator uses, so benchmark results are comparable to manual tasks.
+# First keyword match wins; order matters (specific before generic).
 VULN_CATEGORY_KEYWORDS = [
     ("eval_usage",         ["eval"]),
     ("pickle_usage",       ["pickle", "deserializ", "unpickl"]),
@@ -118,11 +108,9 @@ VULN_CATEGORY_KEYWORDS = [
     ("weak_random",        ["insecure random", "weak random", "predictable random", "pseudo-random", "pseudo random"]),
     ("exec_usage",         ["exec("]),
     ("debug_enabled",      ["debug mode", "debug=true"]),
-    # The four categories that check_security's Custom Checks cannot detect -
-    # recognized only by Bandit/Semgrep (verify_security_fix). Added here so
-    # normalize_vuln_category() can map dataset descriptions to the same
-    # category names used in AGENT_VERIFY_TASKS and AGENT_SUPPORTED_CATEGORIES,
-    # enabling fair benchmark-dataset filtering for the agent's verify tasks.
+    # verify_security_fix-only categories (Custom Checks can't detect these) —
+    # included so normalize_vuln_category() maps to the same names used in
+    # AGENT_VERIFY_TASKS/AGENT_SUPPORTED_CATEGORIES for benchmark filtering.
     ("path_traversal",    ["path traversal", "directory traversal", "path injection"]),
     ("unsafe_file_write", ["unsafe file write", "arbitrary file write",
                            "file write vulnerability", "arbitrary file upload"]),

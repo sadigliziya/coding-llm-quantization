@@ -13,26 +13,15 @@ from .contract import InferenceServer, Request, Response
 
 
 class ServerUnreachableError(RuntimeError):
-    """Raised when the inference server can't be reached at all - distinct
-    from other RuntimeErrors _call_server() can raise (e.g. a --tools
-    mismatch), so callers can tell "transient, worth skipping this task"
-    apart from "misconfigured, worth failing the whole run"."""
+    """Raised when the inference server can't be reached"""
 
-# model_id per server, so results can be traced back to which model
-# generated/repaired them (relevant once repair_server_url points at a
-# second, different model).
+# model_id per server
 SERVER_MODEL_IDS: dict[str, str | None] = {}
 
-# max_tool_iterations per server, from /health - lets a caller verify its
-# own repair/tool-call budget assumption actually matches what the server
-# was started with (see security/improvement_tickets_phase20.md's I12).
+# max_tool_iterations per server
 SERVER_MAX_TOOL_ITERATIONS: dict[str, int | None] = {}
 
-# Caches which (server URL, expected tools) combos already passed the
-# --tools check, so each combo is verified only once. Keyed on both, not
-# just server_url, so calling the same URL with a different expected tool
-# set (e.g. iterative loop, then agent) re-checks instead of reusing a
-# stale result from the other pipeline.
+# Caches combos that already passed the --tools check
 _VERIFIED_SERVER_TOOLS: dict[tuple[str, tuple], list] = {}
 
 
@@ -45,8 +34,6 @@ def _call_server(server_url: str, request: dict, expected_tools: list | None = N
         resp = requests.post(
             f"{server_url}/generate",
             json=request,
-            # Configurable rather than a bare 300 - lets a slow task set
-            # (e.g. long C++ prompts) get more headroom without a code change.
             timeout=CONFIG.get("request_timeout_seconds", 300),
         )
         resp.raise_for_status()
@@ -60,10 +47,7 @@ def _call_server(server_url: str, request: dict, expected_tools: list | None = N
 
     data = resp.json()
 
-    # Fail fast if the server's actual --tools configuration doesn't match
-    # what this code expects, instead of silently feeding whatever the model
-    # produced (e.g. a raw, unparsed <tool_call>{...}</tool_call> block) into
-    # code meant for plain text.
+     # Fail fast if the server's --tools don't match expectations
     if expected_tools is not None:
         cache_key = _tools_cache_key(server_url, expected_tools)
         if cache_key not in _VERIFIED_SERVER_TOOLS:
@@ -84,10 +68,7 @@ def _call_server(server_url: str, request: dict, expected_tools: list | None = N
             "latency_seconds":   perf_raw["total_generation_time_s"],
             "tokens_per_second": perf_raw.get("tokens_per_second"),
             "memory_mb":         perf_raw.get("peak_gpu_memory_mb"),
-            # Agent-loop metrics (only present on a server with tool-calling
-            # enabled, see inference_server's Performance schema) - .get()
-            # rather than [...] so a server without the agent loop still
-            # works, just without these two fields (None).
+            # Only present on servers with tool-calling enabled; None otherwise.
             "model_calls":       perf_raw.get("model_calls"),
             "tool_calls":        perf_raw.get("tool_calls"),
         },
@@ -99,10 +80,7 @@ def call_generator(request: dict, expected_tools: list | None = None) -> dict:
 
 
 def call_repair_generator(request: dict, expected_tools: list | None = None) -> dict:
-    """Like call_generator(), but targets CONFIG["repair_server_url"] when
-    set - a second, larger model dedicated to the repair step. Falls back to
-    CONFIG["server_url"] when repair_server_url is None, i.e. repairs go to
-    the same server that did the initial generation."""
+    """Targets CONFIG["repair_server_url"] when set; falls back to CONFIG["server_url"]."""
     repair_url = CONFIG.get("repair_server_url") or CONFIG["server_url"]
     return _call_server(repair_url, request, expected_tools=expected_tools)
 
@@ -150,18 +128,15 @@ def wait_until_server_ready(timeout_s: float = 300.0, server_url: str = None) ->
 
 
 def wait_until_repair_server_ready(timeout_s: float = 300.0) -> None:
-    """Waits for the repair server if a separate one is configured. No-op
-    (returns immediately) when repair_server_url is None, since that means
-    repairs go to the already-checked generation server."""
+    """Waits for the repair server if configured; no-op otherwise."""
     if not CONFIG.get("repair_server_url"):
         return
     wait_until_server_ready(timeout_s, server_url=CONFIG["repair_server_url"])
 
 
 class LiveInferenceServer:
-    """Protocol-conforming wrapper around `_call_server` for code that wants
-    an `InferenceServer` object instead of the CONFIG-driven free functions
-    above (e.g. demo_client.py, or tests injecting MockInferenceServer)."""
+    """Protocol-conforming wrapper around _call_server for code that wants an
+    InferenceServer object"""
 
     def __init__(self, server_url: str):
         self.server_url = server_url
@@ -179,20 +154,12 @@ class LiveInferenceServer:
 
 @contextmanager
 def use_server(server: InferenceServer):
-    """Swaps in `server` (e.g. MockInferenceServer) in place of the real
-    HTTP calls, so tests and demos can run the full pipelines with no
-    server/network/model. Patches both iterative.runner and agent.runner,
-    since each has its own call_generator; only iterative.runner also gets
-    call_repair_generator patched (the agent never makes a separate repair
-    call)."""
+    """Swaps in `server` for real HTTP calls"""
     from .agent import runner as _agent_runner
     from .iterative import runner as _iterative_runner
 
     def _adapt(request_dict: dict, expected_tools: list | None = None) -> dict:
-        # expected_tools is a live-server-only concern (checked against the
-        # real /generate response's echoed configuration) - a mock server
-        # has no such configuration to mismatch, so it's accepted and
-        # ignored here.
+        # expected_tools is a live-server-only concern 
         response = server.generate(Request(**request_dict))
         return {"conversation": response.conversation, "performance": response.performance}
 

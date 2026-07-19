@@ -1,7 +1,6 @@
 """
 The interface contract between the security evaluator and the inference
-server (mirrors accuracy_eval/contract.py and
-structure/inference_server_evaluator_interface.png).
+server
 """
 from __future__ import annotations
 
@@ -23,6 +22,6 @@ class Response:
 
 class InferenceServer(Protocol):
     """Anything with this method can be evaluated. The real server, the mock,
-    a remote HTTP client wrapper - all interchangeable."""
+    a remote HTTP client wrapper, all interchangeable."""
 
     def generate(self, request: Request) -> Response: ...

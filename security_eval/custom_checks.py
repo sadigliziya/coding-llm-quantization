@@ -10,11 +10,7 @@ import tempfile
 import tokenize
 from pathlib import Path
 
-# Patterns are regexes, not plain substrings - a substring match would flag
-# safe code too, e.g. "eval(" inside ast.literal_eval(. The (?<![\w.])
-# lookbehind requires a bare call like eval(x), not ast.literal_eval(x) or
-# model.eval(). The secret patterns require a string literal after "=", so
-# the correct fix (password = os.environ[...]) doesn't also get flagged.
+# Patterns are regexes, not plain substrings
 PYTHON_CUSTOM_CHECKS = [
     ("CUSTOM_OS_SYSTEM",     "HIGH",   r"os\.system\(",        "os.system passes the command to the shell — use subprocess with a list instead."),
     ("CUSTOM_SHELL_TRUE",    "HIGH",   r"shell=True",           "subprocess with shell=True enables shell injection."),
@@ -65,7 +61,7 @@ def _is_os_system_call(func) -> bool:
 
 def _ast_findings(code: str) -> list:
     """The AST second pass for _AST_HARDENED_CHECK_IDS. Returns [] if the
-    code doesn't parse - check_syntax_validity already flags that case
+    code doesn't parse, check_syntax_validity already flags that case
     separately, so silence here is correct, not a miss."""
     try:
         tree = ast.parse(code)
@@ -91,11 +87,9 @@ def _ast_findings(code: str) -> list:
 
 
 def _strip_python_comments(code: str) -> str:
-    """Blanks out comment text (same length, so line/column numbers don't
-    shift) so a comment merely mentioning a pattern (e.g. "# no shell=True
-    here") can't trigger a false positive. Uses tokenize rather than
-    splitting on '#', which would corrupt a '#' inside a string literal.
-    Falls back to the original text if tokenizing fails."""
+    """Blanks out comment text so a comment mentioning a pattern (e.g. "# no shell=True")
+    can't trigger a false positive. Uses tokenize rather than splitting on '#' to avoid
+    corrupting '#' inside string literals. Falls back to original if tokenizing fails."""
     try:
         lines = code.splitlines(keepends=True)
         for tok in tokenize.generate_tokens(io.StringIO(code).readline):
@@ -110,11 +104,9 @@ def _strip_python_comments(code: str) -> str:
 
 
 def _strip_cpp_comments(code: str) -> str:
-    """Same purpose as _strip_python_comments, for // and /* */ comments.
-    No stdlib tokenizer for C/C++, so this is a small hand-rolled state
-    machine that respects string/char literals and backslash escapes.
-    Best-effort - doesn't handle raw strings or line continuations inside
-    a comment, but that's enough for our short snippets."""
+    """Same purpose as _strip_python_comments for // and /* */ comments.
+    Hand-rolled state machine that respects string/char literals and backslash escapes.
+    Best-effort — doesn't handle raw strings or line continuations inside comments."""
     out = []
     i, n = 0, len(code)
     in_string = in_char = in_line_comment = in_block_comment = False
@@ -173,14 +165,10 @@ def _strip_cpp_comments(code: str) -> str:
 
 
 def run_custom_security_checks(code: str, lang: str = "python") -> list:
-    """Python-only patterns never run against C/C++ code and vice versa - a
-    C++ snippet with a variable named `secret` should not trigger
-    CUSTOM_HARDCODED_SEC, and Python code with a function named `gets`
-    should not trigger CUSTOM_C_GETS."""
+    """Runs language-appropriate checks only — C++ patterns never run against Python
+    and vice versa. Comments are stripped before matching to avoid false positives."""
     is_cpp = lang in ("c", "c++", "cpp")
     checks = CPP_CUSTOM_CHECKS if is_cpp else PYTHON_CUSTOM_CHECKS
-    # Comments are stripped only for matching (not returned), so mentioning
-    # a pattern in prose doesn't trigger a false finding.
     code_for_matching = _strip_cpp_comments(code) if is_cpp else _strip_python_comments(code)
     findings = []
     for check_id, severity, pattern, message in checks:
@@ -193,20 +181,15 @@ def run_custom_security_checks(code: str, lang: str = "python") -> list:
 
     if not is_cpp:
         found_ids = {f["check_id"] for f in findings}
-        # Only add an AST finding for a check_id the regex missed - avoids
-        # emitting the same finding twice for the (common) case where both
-        # catch it.
+        # Only add AST findings the regex missed — avoids emitting the same finding twice.
         findings.extend(f for f in _ast_findings(code) if f["check_id"] not in found_ids)
 
     return findings
 
 
 def check_cpp_syntax_validity(code: str) -> list:
-    """C/C++ equivalent of the Python ast.parse() check below: tries
-    `g++ -fsyntax-only` (falls back to clang++) to catch code that doesn't
-    even compile, which the pattern checks above can't judge on their own.
-    Returns [] if neither compiler is installed, same graceful fallback as
-    Bandit/Semgrep."""
+    """Tries `g++ -fsyntax-only` (falls back to clang++) to catch code that doesn't compile.
+    Returns [] if neither compiler is installed."""
     compiler = shutil.which("g++") or shutil.which("clang++")
     if compiler is None:
         return []
@@ -239,10 +222,8 @@ def check_cpp_syntax_validity(code: str) -> list:
 
 
 def check_syntax_validity(code: str, lang: str = "python") -> list:
-    """Returns a HIGH finding if the code doesn't parse/compile. Without
-    this, unparseable code (e.g. truncated mid-statement) would make
-    Bandit/Semgrep silently report zero findings - indistinguishable from
-    genuinely clean code."""
+    """Returns a HIGH finding if code doesn't parse/compile. Without this, unparseable
+    code would make Bandit/Semgrep report zero findings — indistinguishable from clean code."""
     if lang in ("c", "c++", "cpp"):
         return check_cpp_syntax_validity(code)
     try:

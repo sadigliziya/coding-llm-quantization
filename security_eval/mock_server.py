@@ -1,17 +1,11 @@
 """
-MockInferenceServer - a test double that satisfies the InferenceServer
-contract WITHOUT any model or live server. This is what lets
-iterative/run_demo.py and
-the test suite exercise the full pipeline without a network call, and is the
-proof that evaluation is decoupled from generation: the day a real server is
-available, you pass client.LiveInferenceServer instead and nothing else in
-the pipeline changes.
+MockInferenceServer: satisfies the InferenceServer contract without a model
+or network. Lets run_demo.py and tests exercise the full pipeline offline.
 
 Modes:
-  "vulnerable" - always returns a code snippet with a real, detectable
-                 vulnerability (os.system with shell injection)
-  "safe"       - always returns clean code with no findings
-  "broken"     - always returns unparseable Python (unclosed def)
+  "vulnerable" — os.system with shell injection (real, detectable vuln)
+  "safe"       — clean subprocess.run, no findings
+  "broken"     — unclosed def, unparseable Python
 """
 from __future__ import annotations
 

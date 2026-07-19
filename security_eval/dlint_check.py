@@ -1,11 +1,6 @@
-"""dlint wrapper - security-focused flake8 plugin for Python.
+"""dlint wrapper, security-focused flake8 plugin for Python.
 
-dlint has no standalone CLI of its own - it's a flake8 plugin, so it's run
-as `python -m flake8 --select=DUO` (DUO is dlint's rule prefix; --select
-suppresses flake8's own style/PEP8 checks, which aren't security-relevant
-here). Availability is checked via import of both flake8 and dlint, same
-reasoning as flawfinder_check.py. Gracefully returns an empty list if either
-is missing, or on any error running it.
+dlint has no standalone CLI of its own - it's a flake8 plugin.
 """
 from __future__ import annotations
 
@@ -18,10 +13,8 @@ from pathlib import Path
 
 _LINE_RE = re.compile(r"^.*?:\d+:\d+: (DUO\d+) (.*)$")
 
-# dlint doesn't grade its own findings - map the codes matching this
-# project's own HIGH categories (eval, exec, shell injection, os.system,
-# pickle/marshal deserialization, zip/tar path traversal); everything else
-# defaults to MEDIUM.
+# dlint doesn't grade findings — HIGH for eval/exec/shell/pickle/path-traversal codes,
+# MEDIUM for everything else.
 _HIGH_SEVERITY_CODES = {
     "DUO103",  # pickle/cPickle
     "DUO104",  # eval
