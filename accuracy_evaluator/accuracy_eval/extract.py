@@ -13,11 +13,8 @@ import re
 # don't know would make the match fail and drag the prose in with the code.
 _FENCE = re.compile(r"```[^\S\r\n]*[\w+#.-]*[^\S\r\n]*\r?\n(.*?)```", re.DOTALL)
 
-# `def name(`, optionally async.
 _PY_DEF = "^[^\\S\\r\\n]*(?:async[^\\S\\r\\n]+)?def[^\\S\\r\\n]+{name}[^\\S\\r\\n]*\\("
 
-# A C++ definition rather than a call or a prototype: the trailing `{` is what
-# tells `int foo(int x) {` apart from `foo(x);` and `int foo(int);`.
 _CPP_DEF = r"\b{name}[^\S\r\n]*\([^;{{}}]*\)[^\S\r\n]*(?:const[^\S\r\n]*)?\{{"
 
 

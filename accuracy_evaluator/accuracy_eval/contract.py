@@ -21,9 +21,6 @@ class Problem:
     entry_point: str        # the function name the tests call
     test_code: str          # test harness, raises on failure
     canonical_solution: str # reference solution, used by the mock
-    # Example asserts to show the model when the prompt does not say what to
-    # name the function. Kept apart from test_code because for MBPP+ that is a
-    # huge generated harness with the expected outputs in it.
     prompt_tests: str = ""
 
 
@@ -32,16 +29,15 @@ class Request:
     prompt: str
     # {"temperature": 0.0, "max_tokens": 512, "seed": 0}
     generation_params: dict[str, Any] = field(default_factory=dict)
-    # Set only in agentic mode, where it tells the model to run its code with
-    # execute_python / execute_cpp before answering.
+    # set only in agentic mode
     system_prompt: str | None = None
 
 
 @dataclass
 class Response:
     conversation: list[dict[str, Any]]  # chat turns, code in the last assistant one
-    performance: dict[str, Any]         # latency, tokens/s, memory
-    config_id: str                      # which config produced this
+    performance: dict[str, Any]         # latency
+    config_id: str                      # config
 
 
 class InferenceServer(Protocol):
@@ -56,5 +52,5 @@ def last_assistant_message(conversation: list[dict[str, Any]]) -> str:
     for turn in reversed(conversation):
         if turn.get("role") == "assistant":
             return turn.get("content") or ""
-    # fall back to the last turn's content if roles are absent
+    # fall back to the last turn's content
     return conversation[-1].get("content") or ""

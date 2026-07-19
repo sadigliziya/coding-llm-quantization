@@ -70,9 +70,6 @@ def build_prompt(problem: Problem) -> str:
     lang = _LANGUAGES.get(problem.language, _LANGUAGES["python"])
     if defines_entry_point(problem.prompt, problem.entry_point, problem.language):
         return _COMPLETION_INSTRUCTION.format(language=lang["name"], body=problem.prompt)
-    # prompt_tests, NOT test_code: for MBPP+ the graded harness is ~9KB of
-    # generated cases with every expected output inlined. Showing that would both
-    # bloat the prompt and hand the model the answers.
     tests = (problem.prompt_tests or problem.test_code).strip()
     return _DESCRIPTION_INSTRUCTION.format(
         language=lang["name"], fence=lang["fence"], body=problem.prompt, tests=tests

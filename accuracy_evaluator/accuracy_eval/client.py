@@ -35,11 +35,6 @@ class LiveInferenceServer:
                  config_id: str | None = None):
         self.base_url = base_url.rstrip("/")
         self.request_timeout_s = request_timeout_s
-        # An explicit label for the config being graded, used verbatim as the
-        # result rows' config_id. The derived one (see _config_id) is correct but
-        # unreadable for Kaggle inputs, whose model_id is a long filesystem path
-        # - and config_id is what ends up in the plot legends when the runs from
-        # several notebooks are compared. None = derive it from the server.
         self.config_id_override = config_id
 
     def generate(self, request: Request) -> Response:
@@ -47,8 +42,6 @@ class LiveInferenceServer:
             "prompt": request.prompt,
             "generation_params": self._to_server_params(request.generation_params),
         }
-        # Forward the system prompt only when set: the server rejects a blank one,
-        # and omitting the field (baseline) must leave behaviour unchanged.
         if request.system_prompt:
             payload["system_prompt"] = request.system_prompt
         try:
@@ -59,8 +52,7 @@ class LiveInferenceServer:
             )
             resp.raise_for_status()
         except requests.exceptions.ConnectionError as exc:
-            # Distinguish "server isn't up" from other failures with an
-            # actionable message instead of a bare stack trace.
+            # Distinguish "server isn't up"   from other failures
             raise ConnectionError(
                 f"Inference server not reachable at {self.base_url}. Start it with:\n"
                 "  python -m inference_server --model-id Qwen/Qwen2.5-1.5B-Instruct "
@@ -85,13 +77,10 @@ class LiveInferenceServer:
         multi-sample pass@k is not seed-reproducible here (see module docstring)."""
         gp = generation_params or {}
         server_params: dict = {
-            # evaluator's `max_tokens` -> server's required `max_new_tokens`
             "max_new_tokens": gp.get("max_tokens", 512),
-            # default 0.0 for greedy pass@1; the caller raises it for pass@k
+            # default 0.0 for greedy pass@1
             "temperature": gp.get("temperature", 0.0),
         }
-        # Forward the optional sampling knobs only if present. `seed` is
-        # not forwarded, the server has no such field.
         for key in ("top_p", "top_k"):
             if key in gp:
                 server_params[key] = gp[key]
@@ -124,7 +113,7 @@ class LiveInferenceServer:
             try:
                 health = requests.get(f"{self.base_url}/health", timeout=5).json()
             except requests.RequestException:
-                # Server not accepting connections yet.
+                # server not accepting connections
                 health = {"status": "starting"}
             if health.get("status") == "ready":
                 print(f"\nServer ready: {health.get('model_id')}")

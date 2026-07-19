@@ -23,7 +23,6 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")  # file output only; never opens an interactive window
-import matplotlib.colors as mcolors  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 
 # Fields every result row must carry (a subset of ResultRow) for these plots.
@@ -122,13 +121,6 @@ def _ordered_configs(rows: list[dict]) -> list[str]:
     return list(seen)
 
 
-def _text_color_for(bg: str) -> str:
-    """Black or white label text, whichever is legible on the segment color."""
-    r, g, b = mcolors.to_rgb(bg)
-    luminance = 0.299 * r + 0.587 * g + 0.114 * b
-    return "white" if luminance < 0.6 else "#222222"
-
-
 def plot_error_types(rows: list[dict], outdir: Path) -> Path:
     """Plot 1: stacked % of samples per error_type, one bar per config_id."""
     configs = _ordered_configs(rows)
@@ -153,10 +145,6 @@ def plot_error_types(rows: list[dict], outdir: Path) -> Path:
     for etype in ordered_types:
         heights = [100.0 * counts[c][etype] / totals[i] for i, c in enumerate(configs)]
         ax.bar(x, heights, bottom=bottoms, label=etype, color=color[etype], width=0.6)
-        for i, (h, b) in enumerate(zip(heights, bottoms)):
-            if h >= 4:  # skip labels on slivers to avoid clutter
-                ax.text(i, b + h / 2, f"{h:.0f}%", ha="center", va="center",
-                        fontsize=8, color=_text_color_for(color[etype]))
         bottoms = [b + h for b, h in zip(bottoms, heights)]
 
     ax.set_title("Error-type breakdown by configuration", fontsize=13, weight="bold")
@@ -165,6 +153,9 @@ def plot_error_types(rows: list[dict], outdir: Path) -> Path:
     ax.set_xticks(list(x))
     ax.set_xticklabels(configs, rotation=15, ha="right")
     ax.set_ylim(0, 100)
+    ax.set_yticks(range(0, 101, 10))
+    ax.set_axisbelow(True)
+    ax.yaxis.grid(True, linestyle="--", linewidth=0.6, alpha=0.4)
     ax.margins(x=0.02)
     # n= annotation under each bar so the reader knows the sample size.
     for i, c in enumerate(configs):
@@ -211,16 +202,18 @@ def plot_pass_at_1(rows: list[dict], outdir: Path) -> Path:
             heights.append(100.0 * passed / total if total else float("nan"))
         ax.bar(centers, heights, width=bar_width * 0.95,
                label=c, color=colors[i % len(colors)])
-        for pos, h in zip(centers, heights):
-            if h == h:  # not NaN
-                ax.text(pos, h + 1.5, f"{h:.0f}%", ha="center", va="bottom", fontsize=8)
 
     ax.set_title("pass@1 by dataset and configuration", fontsize=13, weight="bold")
     ax.set_xlabel("dataset")
     ax.set_ylabel("pass@1  =  mean(passed)  (%)")
     ax.set_xticks(range(len(datasets)))
     ax.set_xticklabels(datasets, rotation=15, ha="right")
-    ax.set_ylim(0, 105)
+    ax.set_ylim(0, 100)
+    # Values are read off the axis rather than printed on each bar, so gridlines
+    # every 10 points do the work the labels used to.
+    ax.set_yticks(range(0, 101, 10))
+    ax.set_axisbelow(True)
+    ax.yaxis.grid(True, linestyle="--", linewidth=0.6, alpha=0.5)
     ax.legend(title="config_id", bbox_to_anchor=(1.02, 1), loc="upper left", frameon=False)
 
     out = outdir / "pass_at_1_by_dataset.png"

@@ -57,7 +57,7 @@ def _strip_cpp_main(code: str) -> str:
     if not match:
         return code
     # Walk from the opening brace to its match, ignoring braces inside string and
-    # character literals (MultiPL-E problems genuinely contain "{" in test data).
+    # character literals (MultiPL-E problems genuinely contain.
     i = code.index("{", match.start())
     depth, n = 0, len(code)
     while i < n:
@@ -73,7 +73,6 @@ def _strip_cpp_main(code: str) -> str:
             if depth == 0:
                 return (code[:match.start()] + code[i + 1:]).strip()
         i += 1
-    # Unbalanced (truncated generation): drop from the signature onward.
     return code[:match.start()].strip()
 
 
@@ -82,13 +81,11 @@ def _build_program(code: str, problem: Problem) -> str:
     if problem.language != "cpp":
         return code + "\n\n" + problem.test_code + "\n"
 
-    # The harness owns main(); a model-supplied one would be a redefinition.
+    # The harness owns main, a model-supplied one would be a redefinition.
     code = _strip_cpp_main(code)
 
     if defines_entry_point(code, problem.entry_point, "cpp"):
-        # A whole function: ignore the prompt's dangling `{` and the tests' `}`.
         return _CPP_PREAMBLE + code + "\n" + _strip_leading_brace(problem.test_code) + "\n"
-    # Only a body: MultiPL-E's native shape, where prompt and tests interlock.
     return problem.prompt + code + "\n" + problem.test_code + "\n"
 
 

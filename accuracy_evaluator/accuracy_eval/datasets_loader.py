@@ -117,8 +117,6 @@ def _normalize_mbpp_rows(rows: list[dict[str, Any]], dataset: str,
     for r in rows:
         entry = r.get("entry_point") or _guess_entry_point(r)
         examples = "\n".join(list(r.get("test_imports", [])) + list(r["test_list"]))
-        # The bundled offline samples carry no `test` column, so fall back to the
-        # examples and keep the offline path runnable.
         extended = str(r.get("test") or "").strip() if use_extended_test else ""
         problems.append(Problem(
             task_id=r["task_id"] if isinstance(r["task_id"], str) else f"Mbpp/{r['task_id']}",
@@ -142,7 +140,7 @@ def load_humaneval(limit: int | None = None) -> list[Problem]:
     return problems
 
 
-# MBPP: sanitized subset; NL description prompt, asserts joined into test_code.
+# MBPP: sanitized subset
 def load_mbpp(limit: int | None = None) -> list[Problem]:
     rows, source = _load_rows("google-research-datasets/mbpp", "sanitized", "test", "sample_mbpp.jsonl")
     problems = _normalize_mbpp_rows(rows, "mbpp")
@@ -152,7 +150,7 @@ def load_mbpp(limit: int | None = None) -> list[Problem]:
     return problems
 
 
-# HumanEval+ (EvalPlus): same problems as HumanEval, but with far stronger tests.
+# HumanEval+ (EvalPlus)
 def load_humaneval_plus(limit: int | None = None) -> list[Problem]:
     rows, source = _load_rows("evalplus/humanevalplus", None, "test", "sample_humanevalplus.jsonl")
     problems = _normalize_humaneval_rows(rows, "humaneval_plus")
@@ -162,8 +160,7 @@ def load_humaneval_plus(limit: int | None = None) -> list[Problem]:
     return problems
 
 
-# MBPP+ (EvalPlus): sanitized MBPP problems augmented with many more edge-case
-# asserts, which live in the row's `test` column (use_extended_test).
+# MBPP+ (EvalPlus)
 def load_mbpp_plus(limit: int | None = None) -> list[Problem]:
     rows, source = _load_rows("evalplus/mbppplus", None, "test", "sample_mbppplus.jsonl")
     problems = _normalize_mbpp_rows(rows, "mbpp_plus", use_extended_test=True)
@@ -176,9 +173,8 @@ def load_mbpp_plus(limit: int | None = None) -> list[Problem]:
 _DEF_RE = re.compile(r"^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(", re.MULTILINE)
 
 
-# MultiPL-E's generated C++ harness always names the function under test in a
-# `auto candidate = <entry>;` line, which is easier to read than parsing the
-# C++ signature out of the prompt.
+# MultiPL-E's generated C++ always names the function under test in a
+# `auto candidate = <entry>;` line, which is easier to read than parsing the C++ signature
 _MULTIPL_E_ENTRY_RE = re.compile(r"auto\s+candidate\s*=\s*([A-Za-z_]\w*)\s*;")
 
 
@@ -195,8 +191,7 @@ def _normalize_multipl_e_rows(rows: list[dict[str, Any]], dataset: str,
     for r in rows:
         m = _MULTIPL_E_ENTRY_RE.search(r["tests"])
         if not m:
-            # Every known row has it; skip rather than grade against an entry
-            # point we had to guess.
+
             continue
         problems.append(Problem(
             task_id=r["name"],
@@ -227,16 +222,10 @@ def _guess_entry_point(row: dict[str, Any]) -> str:
     if len(called) == 1:
         return called[0]
     if called:
-        # Ambiguous (tests touch several defined names): the outermost function
-        # is the one built on the others, so prefer the last.
+
         return called[-1]
     return defined[-1]
 
-
-# MultiPL-E (nuprl/MultiPL-E): the same HumanEval / MBPP problems transpiled to
-# C++, with a generated C++ test harness. This is the "other language" axis - the
-# accuracy counterpart to security_eval's C++ coverage. Needs a g++ on PATH to
-# grade (see sandbox.run_cpp); preinstalled on Kaggle/Colab.
 def load_humaneval_cpp(limit: int | None = None) -> list[Problem]:
     rows, source = _load_rows("nuprl/MultiPL-E", "humaneval-cpp", "test", "sample_humaneval_cpp.jsonl")
     problems = _normalize_multipl_e_rows(rows, "humaneval_cpp", "cpp")
