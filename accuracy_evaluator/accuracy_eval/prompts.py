@@ -1,23 +1,11 @@
 """
-Prompt building. Kept small and *versioned*: the exact wording changes scores,
-so we want the model config to be the only thing that varies across runs. If you
-change the template, bump PROMPT_VERSION so results stay comparable.
+Prompt building. Versioned: wording changes scores, so bump PROMPT_VERSION if
+you edit a template, otherwise old and new runs are not comparable.
 
-There are two prompt shapes because the benchmarks carry two shapes of `prompt`:
-
-  - HumanEval / HumanEval+ ship a real function signature + docstring. The model
-    completes it, and the entry point is right there in the text.
-  - MBPP / MBPP+ ship only a natural-language sentence ("Write a python function
-    to remove first and last occurrence of a given character from the string"),
-    while grading demands one exact function name (`remove_Occ`). That name is
-    unguessable from the sentence, so a description-only prompt scores ~0: the
-    model writes a sensibly-named function and `defines_entry_point` rejects it
-    as `no_code`. The asserts are therefore shown to the model, which is where
-    the required name and signature live.
-
-Showing MBPP's tests is not a shortcut we invented — it is the benchmark's own
-protocol (the MBPP paper prompts with the description plus its test cases, and
-EvalPlus does the same), so the numbers stay comparable to published ones.
+Two shapes, because the benchmarks carry two shapes of `prompt`:
+HumanEval gives a signature + docstring to complete, MBPP only a sentence.
+MBPP grading needs one exact function name that the sentence does not give,
+so its example asserts are shown too (same as the MBPP/EvalPlus protocol).
 """
 from __future__ import annotations
 
@@ -26,16 +14,13 @@ from .extract import defines_entry_point
 
 PROMPT_VERSION = "v3"
 
-# How each language is named to the model, how its fences are tagged, and which
-# execution tool the agentic system prompt points it at.
+# Per-language display name, fence tag, and execution tool.
 _LANGUAGES = {
     "python": {"name": "Python", "fence": "python", "tool": "execute_python"},
     "cpp": {"name": "C++", "fence": "cpp", "tool": "execute_cpp"},
 }
 
-# HumanEval-shaped: `prompt` is already code, so ask for a completion. Also the
-# shape MultiPL-E's C++ takes — its prompt is includes + a doc comment + the
-# signature.
+# Used when `prompt` is already code (HumanEval, and MultiPL-E's C++).
 _COMPLETION_INSTRUCTION = (
     "Complete the following {language} function. "
     "Return ONLY the complete function implementation, no explanation.\n\n"
@@ -53,15 +38,9 @@ _DESCRIPTION_INSTRUCTION = (
 )
 
 
-# The agentic system prompt. Its job is to make the model TEST its code with the
-# execution tool before answering, which is the whole intervention being measured
-# (direct vs. agentic pass@1). Held identical to the baseline in every other way:
-# the user prompt (the actual task) is unchanged, so the ONLY difference between a
-# baseline and an agentic run is this system turn plus the tool being available.
-#
-# Integrity: the model is told to test against the EXAMPLES it can already see
-# (the docstring / the shown asserts), never against a hidden suite — there is no
-# hidden suite in its context to leak, and the graded tests never enter the prompt.
+# Sent only in agentic mode. The task prompt stays the same as the baseline, so
+# this system turn plus the tool is the only difference between the two modes.
+# The model tests against the examples it can already see, never a hidden suite.
 _AGENTIC_SYSTEM_PROMPT = (
     "You are an expert {language} programmer working as a coding agent. "
     "For the function you are asked to write:\n"
@@ -75,11 +54,7 @@ _AGENTIC_SYSTEM_PROMPT = (
 
 
 def build_system_prompt(problem: Problem) -> str:
-    """The agentic system prompt for this problem's language (see above).
-
-    Kept separate from build_prompt because it is optional and mode-specific: the
-    baseline sends no system prompt at all, so its behaviour is untouched.
-    """
+    """Agentic system prompt, pointing at this problem's execution tool."""
     lang = _LANGUAGES.get(problem.language, _LANGUAGES["python"])
     return _AGENTIC_SYSTEM_PROMPT.format(language=lang["name"], tool=lang["tool"])
 
@@ -87,8 +62,8 @@ def build_system_prompt(problem: Problem) -> str:
 def build_prompt(problem: Problem) -> str:
     """Turn a Problem into the string we put in Request.prompt.
 
-    Which template applies is decided from the Problem itself — whether its
-    `prompt` already defines the entry point — rather than from `problem.dataset`,
+    Which template applies is decided from the Problem itself - whether its
+    `prompt` already defines the entry point - rather than from `problem.dataset`,
     so a newly registered benchmark gets the right shape without touching this
     file (the same test `mock_server._materialize` uses).
     """

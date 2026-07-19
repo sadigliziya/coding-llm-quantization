@@ -1,29 +1,15 @@
 """
-Dataset loading. Normalizes HumanEval, (sanitized) MBPP, and the EvalPlus
-variants (HumanEval+ / MBPP+) into the common `Problem` schema so nothing
-downstream cares which benchmark it came from.
+Loads the benchmarks and normalizes them all into the Problem schema.
 
-Each loader tries the real Hugging Face dataset first; if `datasets` isn't
-installed or the hub isn't reachable (e.g. offline / restricted network), it
-falls back to a small bundled sample so the pipeline still runs end-to-end.
+Datasets come from Hugging Face, with a small bundled sample as a fallback so
+things still run offline. $ACCURACY_DATASET_SOURCE picks which:
 
-That fallback is a trap for a real benchmark run: the bundled samples are 3-4
-rows each, so a Kaggle notebook with internet disabled would silently report a
-pass@1 measured over ~14 problems instead of 963, and it would look like a
-perfectly normal result. $ACCURACY_DATASET_SOURCE therefore selects the policy:
+    auto     try the hub, fall back to the sample (default)
+    strict   require the hub, raise instead of falling back
+    offline  only the bundled samples, used by the tests
 
-    auto     (default) try the hub, fall back to the bundled sample. Local dev.
-    strict   require the hub; raise DatasetSourceError instead of falling back.
-             Use this for any run whose numbers you intend to report.
-    offline  skip the hub entirely and use the bundled samples. Makes the test
-             suite hermetic and fast (no network, no multi-GB dataset cache).
-
-The EvalPlus datasets (`humaneval_plus`, `mbpp_plus`) share the exact same row
-shape as their base benchmarks — they only carry stronger, edge-case-heavy test
-suites — so they reuse the same normalization and just point at a different HF
-name / bundled sample.
-
-Extension point: a MultiPL-E loader would live here and set language != "python".
+Use strict for real runs, otherwise a notebook without internet quietly
+reports pass@1 over 14 problems instead of 963.
 """
 from __future__ import annotations
 
@@ -63,7 +49,7 @@ def _read_jsonl(path: str) -> list[dict[str, Any]]:
 
 
 def _load_rows(hf_name: str, hf_config: str | None, split: str, sample_file: str) -> tuple[list[dict[str, Any]], str]:
-    """The real HF dataset, or the bundled offline sample — per source_policy()."""
+    """The real HF dataset, or the bundled offline sample - per source_policy()."""
     policy = source_policy()
     if policy == "offline":
         return _read_jsonl(os.path.join(_DATA_DIR, sample_file)), SOURCE_BUNDLED
@@ -80,7 +66,7 @@ def _load_rows(hf_name: str, hf_config: str | None, split: str, sample_file: str
                 "Refusing to fall back to the bundled sample, which is only 3-4 "
                 "problems and would silently produce a meaningless pass@1. Enable "
                 "internet for this notebook (or pre-cache the datasets), or set "
-                f"{_SOURCE_ENV}=auto if you deliberately want the sample."
+                f"{_SOURCE_ENV}=auto if you really want the sample."
             ) from exc
         return _read_jsonl(os.path.join(_DATA_DIR, sample_file)), SOURCE_BUNDLED
 
@@ -90,17 +76,11 @@ _CHECK_CALL_RE = re.compile(r"^\s*check\s*\(", re.MULTILINE)
 
 
 def _ensure_check_invoked(test_code: str, entry_point: str) -> str:
-    """Append `check(<entry_point>)` when the harness only DEFINES check().
+    """Append `check(<entry_point>)` if the harness only defines check().
 
-    HumanEval and HumanEval+ ship a `test` field that defines
-    ``def check(candidate): assert ...`` but never calls it — the reference
-    harness appends the call itself. Without this, the graded program merely
-    defines a function and exits 0, so EVERY sample is scored `passed`,
-    correct or not: measured live, `def f(*a, **k): return None` passed all
-    164 HumanEval and all 164 HumanEval+ problems.
-
-    Idempotent: a harness that already invokes check (or that has no check at
-    all, e.g. MBPP's bare asserts) is returned unchanged.
+    HumanEval and HumanEval+ define `def check(candidate)` but never call it,
+    so without this the test file just defines a function and exits 0 and
+    everything passes. Leaves MBPP's bare asserts alone.
     """
     if _CHECK_DEF_RE.search(test_code) and not _CHECK_CALL_RE.search(test_code):
         return test_code.rstrip() + f"\n\ncheck({entry_point})\n"
@@ -127,19 +107,11 @@ def _normalize_humaneval_rows(rows: list[dict[str, Any]], dataset: str) -> list[
 
 def _normalize_mbpp_rows(rows: list[dict[str, Any]], dataset: str,
                          use_extended_test: bool = False) -> list[Problem]:
-    """MBPP-shaped rows: NL description prompt, asserts joined into test_code.
-    Shared by sanitized MBPP and MBPP+.
+    """MBPP rows: prose prompt, asserts joined into test_code.
 
-    `use_extended_test` is what actually makes MBPP+ *plus*. An evalplus/mbppplus
-    row carries BOTH its original three asserts (`test_list`) and EvalPlus's
-    generated edge-case harness (`test`, ~9KB). Reading `test_list` for both
-    datasets — as this did — made mbpp_plus a byte-identical copy of mbpp's weak
-    tests for all 224 shared task_ids, so the MBPP -> MBPP+ comparison could only
-    ever show "no effect", by construction rather than as a finding.
-
-    The example asserts still go to the model via prompt_tests either way: they
-    are how an MBPP prompt conveys the required function name (see prompts.py),
-    whereas the extended harness is only ever executed.
+    MBPP+ rows carry both the original asserts (`test_list`) and EvalPlus's
+    bigger generated harness (`test`), so use_extended_test picks the latter.
+    Reading test_list for both would make MBPP+ a copy of MBPP.
     """
     problems = []
     for r in rows:
@@ -191,7 +163,7 @@ def load_humaneval_plus(limit: int | None = None) -> list[Problem]:
 
 
 # MBPP+ (EvalPlus): sanitized MBPP problems augmented with many more edge-case
-# asserts — which live in the row's `test` column, hence use_extended_test.
+# asserts, which live in the row's `test` column (use_extended_test).
 def load_mbpp_plus(limit: int | None = None) -> list[Problem]:
     rows, source = _load_rows("evalplus/mbppplus", None, "test", "sample_mbppplus.jsonl")
     problems = _normalize_mbpp_rows(rows, "mbpp_plus", use_extended_test=True)
@@ -205,25 +177,19 @@ _DEF_RE = re.compile(r"^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(", re.MULTILINE
 
 
 # MultiPL-E's generated C++ harness always names the function under test in a
-# `auto candidate = <entry>;` line (verified: 161/161 humaneval-cpp and 397/397
-# mbpp-cpp rows). That is a far more reliable source than parsing a C++ signature
-# out of the prompt, or splitting the `name` field ("HumanEval_0_has_close_elements").
+# `auto candidate = <entry>;` line, which is easier to read than parsing the
+# C++ signature out of the prompt.
 _MULTIPL_E_ENTRY_RE = re.compile(r"auto\s+candidate\s*=\s*([A-Za-z_]\w*)\s*;")
 
 
 def _normalize_multipl_e_rows(rows: list[dict[str, Any]], dataset: str,
                               language: str) -> list[Problem]:
-    """MultiPL-E rows -> the common Problem schema.
+    """MultiPL-E rows into the Problem schema.
 
-    Shape differs from the Python benchmarks in one way that drives the whole
-    C++ path: `prompt` ends with an OPEN function body (includes, a doc comment,
-    the signature, and a trailing `{`), and `tests` opens with the matching `}`
-    before its `int main()`. So a runnable program is prompt + completion +
-    tests, not code + tests. grader._build_program owns that assembly.
-
-    There is no canonical/reference solution in MultiPL-E — hence
-    canonical_solution="" — so the mock's oracle mode cannot be used to establish
-    a ceiling for C++ the way it is for Python. See the README.
+    Unlike the Python sets, `prompt` ends with an open function body and `tests`
+    starts with the closing brace, so a runnable file is prompt + completion +
+    tests (see grader._build_program). No reference solution is shipped, hence
+    the empty canonical_solution.
     """
     problems = []
     for r in rows:
@@ -245,19 +211,11 @@ def _normalize_multipl_e_rows(rows: list[dict[str, Any]], dataset: str,
 
 
 def _guess_entry_point(row: dict[str, Any]) -> str:
-    """MBPP rows sometimes lack an explicit entry_point; derive it from `code`.
+    """Work out the entry point for MBPP rows that do not give one.
 
-    The entry point is the defined function that the row's own tests call — not
-    simply the first `def` in `code`. Taking the first `def` is wrong whenever a
-    solution defines helpers before the real answer, which real MBPP rows do:
-    Mbpp/18 defines str_to_list() before remove_dirty_chars(), Mbpp/56 defines
-    rev() before check(), Mbpp/70 defines find_equal_tuple() before get_equal().
-    Each of those was assigned a helper as its entry point, so grading demanded a
-    function the tests never call and even the canonical solution scored no_code
-    — an unreachable problem that would silently drag down every model's pass@1.
-
-    Falls back to the last definition (MBPP builds the answer on top of its
-    helpers) and finally to the first, so an unparseable row still yields a name.
+    It is the defined function the tests actually call, not just the first
+    `def`, because some rows define helpers first (Mbpp/18, /56, /70). Picking
+    a helper there makes the problem impossible to pass.
     """
     code = row.get("code", "")
     defined = _DEF_RE.findall(code)
@@ -276,7 +234,7 @@ def _guess_entry_point(row: dict[str, Any]) -> str:
 
 
 # MultiPL-E (nuprl/MultiPL-E): the same HumanEval / MBPP problems transpiled to
-# C++, with a generated C++ test harness. This is the "other language" axis — the
+# C++, with a generated C++ test harness. This is the "other language" axis - the
 # accuracy counterpart to security_eval's C++ coverage. Needs a g++ on PATH to
 # grade (see sandbox.run_cpp); preinstalled on Kaggle/Colab.
 def load_humaneval_cpp(limit: int | None = None) -> list[Problem]:

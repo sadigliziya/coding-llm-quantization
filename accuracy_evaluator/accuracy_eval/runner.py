@@ -5,7 +5,7 @@ Runner: the orchestration loop that ties everything together.
         build prompt -> server.generate(n samples) -> extract -> grade
     then aggregate pass@k and write per-problem rows to JSONL.
 
-Takes an InferenceServer (real or mock) — that argument is the whole point of
+Takes an InferenceServer (real or mock) - that argument is the whole point of
 the decoupling.
 """
 from __future__ import annotations
@@ -46,18 +46,11 @@ def _hms(seconds: float) -> str:
 
 
 class _Progress:
-    """Line-based progress for the (hours-long) full runs.
+    """Progress lines for the long runs.
 
-    Deliberately NOT a tqdm bar. The target environment is a Kaggle "Save & Run
-    All" job whose log is captured text: a \\r-updating bar does not render
-    there, so the entire run shows nothing between "Server ready" and the final
-    summary, and a slow run looks exactly like a wedged one. Plain flushed lines
-    survive capture, and carry the ETA needed to judge whether a run will finish
-    before the session's wall-clock limit.
-
-    `pass` is the running share of graded SAMPLES that passed — equal to pass@1
-    for the default greedy n_samples=1, and honest (rather than mislabelled) for
-    n>1. It is a progress signal, not the reported metric.
+    Not a tqdm bar, because Kaggle's log is captured text and a \\r-updating bar
+    shows up as nothing there. `pass` is the share of samples passed so far,
+    only meant as a progress signal.
     """
 
     def __init__(self, total: int, enabled: bool, every: int = 25):
@@ -96,17 +89,12 @@ def evaluate(
     timeout: float = 10.0,
     agentic: bool = False,
 ) -> dict:
-    """`timeout` is the per-sample sandbox budget. It is tunable because MBPP+'s
-    generated harnesses are large (hundreds of KB of cases) and a slow machine
-    can push a correct solution past the default, turning it into a false
-    'timeout' — a grading artifact that varies with the runner's hardware rather
-    than with the model being graded.
+    """`timeout` is the per-sample sandbox budget, tunable because MBPP+'s
+    harnesses are big enough that a slow machine can time out on correct code.
 
-    `agentic` sends a per-problem system prompt (build_system_prompt) telling the
-    model to test its code with a tool before answering. This only has an effect
-    against a live server started with the matching --tools; grading is unchanged
-    — the final answer is extracted and run against the hidden tests exactly as in
-    the baseline, so the two runs are directly comparable."""
+    `agentic` adds the system prompt that tells the model to test its code
+    first. It only does anything against a server started with --tools.
+    Grading is the same either way, so both runs stay comparable."""
     if n_samples < 1:
         raise ValueError(f"n_samples must be >= 1, got {n_samples}")
 

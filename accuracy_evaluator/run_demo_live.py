@@ -1,6 +1,6 @@
 """
 Live end-to-end demo. Same pipeline as run_demo.py, but against a REAL running
-inference_server instead of the MockInferenceServer — the proof that swapping the
+inference_server instead of the MockInferenceServer - the proof that swapping the
 server object is the only change needed to grade a live model.
 
 Prerequisite: start the server first, WITHOUT --tools (the accuracy evaluator
@@ -36,7 +36,7 @@ from accuracy_eval.sandbox import find_cpp_compiler
 
 
 # Above this many rows, listing every sample buries the numbers rather than
-# showing them — a full run is ~1521 lines into a Kaggle log. Summarize instead;
+# showing them - a full run is ~1521 lines into a Kaggle log. Summarize instead;
 # the per-sample detail is in the JSONL and the plots.
 _MAX_ROWS_LISTED = 50
 
@@ -114,7 +114,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument(
         "--config-id",
         help="Label for this run, used verbatim as the result rows' config_id "
-             "and hence as the plot legend (e.g. qwen2.5-coder-7b-int4). "
+             "and as the plot legend (e.g. qwen2.5-coder-7b-int4). "
              "Default: derived from the server's echoed configuration, which for "
              "a Kaggle model input is a long filesystem path.",
     )

@@ -1,35 +1,18 @@
 """
-LiveInferenceServer — the HTTP client that lets the accuracy evaluator grade a
-real, running `inference_server` instead of the MockInferenceServer.
+HTTP client for grading against a running inference_server instead of the mock.
+Same generate(Request) -> Response contract, so runner.evaluate takes either.
 
-This is the "remote HTTP client wrapper" the README lists as an interchangeable
-InferenceServer implementation. It is purely additive: it satisfies the exact
-same `generate(Request) -> Response` contract as the mock, so `runner.evaluate`
-takes it with no other change — swap the object, nothing else moves.
+Three things need translating between our contract and the server's schema:
 
-It exists because the evaluator only ever talks to an in-process `InferenceServer`
-object, but the real server runs in another process reachable only over HTTP
-(POST /generate). This class bridges the two, translating at the three seams
-where the evaluator's contract and the server's HTTP schema differ:
+  1. generation_params: `max_tokens` becomes `max_new_tokens`, and `seed` is
+     dropped since the server has no such field. So greedy pass@1 is still
+     deterministic, but pass@k sampling is not reproducible.
+  2. config_id: the server echoes a whole `configuration` object, so we build
+     an id out of it.
+  3. conversation / performance are passed through unchanged.
 
-  1. generation_params — the evaluator sends {temperature, seed, max_tokens};
-     the server's schema *requires* `max_new_tokens` and rejects unknown fields
-     (extra="forbid"). So `max_tokens` is renamed to `max_new_tokens` and `seed`
-     is dropped: the server has no seed parameter. Consequence: temperature=0
-     greedy pass@1 is deterministic server-side, but pass@k sampling
-     (temperature > 0) is NOT seed-reproducible under the current server contract.
-  2. config_id — the evaluator's Response carries a `config_id` string; the
-     server instead echoes a whole `configuration` object. We synthesize the id
-     from it (model_id@dtype) so result rows stay attributable to a config.
-  3. conversation / performance — same field names on both sides, passed through.
-
-Start the server WITHOUT --tools: the accuracy evaluator expects plain
-single-turn generation, not an agent loop that would add tool-call turns.
-
-Note: this module imports `requests`, unlike the rest of accuracy_eval. It is
-deliberately kept out of the package's __init__ so the offline mock path and the
-test suite still import with no extra dependencies; import it only when you
-actually run against a live server.
+Not exported from __init__ because it needs `requests`, and the mock path and
+tests should keep working without it.
 """
 from __future__ import annotations
 
@@ -55,7 +38,7 @@ class LiveInferenceServer:
         # An explicit label for the config being graded, used verbatim as the
         # result rows' config_id. The derived one (see _config_id) is correct but
         # unreadable for Kaggle inputs, whose model_id is a long filesystem path
-        # — and config_id is what ends up in the plot legends when the runs from
+        # - and config_id is what ends up in the plot legends when the runs from
         # several notebooks are compared. None = derive it from the server.
         self.config_id_override = config_id
 
@@ -98,7 +81,7 @@ class LiveInferenceServer:
         """Translate the evaluator's generation_params to the server's schema.
 
         Only forwards keys the server accepts (it rejects unknown fields), and
-        deliberately drops `seed`: the server has no seed parameter, so
+        drops `seed`, since the server has no such parameter, so
         multi-sample pass@k is not seed-reproducible here (see module docstring)."""
         gp = generation_params or {}
         server_params: dict = {
@@ -108,7 +91,7 @@ class LiveInferenceServer:
             "temperature": gp.get("temperature", 0.0),
         }
         # Forward the optional sampling knobs only if present. `seed` is
-        # intentionally NOT forwarded — the server contract has no such field.
+        # not forwarded, the server has no such field.
         for key in ("top_p", "top_k"):
             if key in gp:
                 server_params[key] = gp[key]

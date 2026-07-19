@@ -1,22 +1,15 @@
 """
-End-to-end demo. No live model needed — runs the whole accuracy pipeline against
-the MockInferenceServer in three modes to prove:
-  - oracle -> pass@1 == 1.0  (pipeline correctly recognizes correct code)
-  - buggy  -> failures registered as wrong_answer / runtime_error
-  - empty  -> failures registered as no_code
+Offline demo: runs the pipeline against the mock server in three modes, so
+you can check the whole thing works without a model.
+
+  oracle -> pass@1 should be 1.0
+  buggy  -> wrong_answer / runtime_error
+  empty  -> no_code
 
 Run:  python run_demo.py
 
-Pinned to the bundled offline sample datasets (14 problems), which is what this
-demo has always been about: proving the taxonomy end-to-end with no network and
-no model, in seconds. Without the pin it silently becomes a ~1500-problem,
-multi-minute run the moment `datasets` happens to be installed. Set
-ACCURACY_DATASET_SOURCE explicitly to override; the real benchmark run is
-run_demo_live.py / accuracy.sh.
-
-Python datasets only: all three mock modes replay `canonical_solution`, and the
-C++ benchmarks (MultiPL-E) ship no reference solution to replay. The C++ path is
-covered by the test suite and by a live run.
+Uses the bundled samples (14 problems) so it finishes in seconds, and only the
+Python sets, since the mock replays canonical solutions and MultiPL-E has none.
 """
 import os
 

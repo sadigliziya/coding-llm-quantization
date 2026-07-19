@@ -121,7 +121,7 @@ class TestExtract(unittest.TestCase):
 class TestExtractAgenticLeftover(unittest.TestCase):
     """The model writes the function in a ```python block, then appends a ```json
     tool call in the SAME turn (the loop failed to parse it out). extract_code
-    must return the function, not the JSON — which graded as no_code before."""
+    must return the function, not the JSON - which graded as no_code before."""
 
     _RAW = (
         "```python\n"
@@ -220,7 +220,7 @@ class TestContract(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------- #
-# Grader — a hand-built Problem so the taxonomy is checked directly
+# Grader - a hand-built Problem so the taxonomy is checked directly
 # --------------------------------------------------------------------------- #
 _PROBLEM = Problem(
     task_id="T/0",
@@ -358,7 +358,7 @@ class TestEvaluateEndToEnd(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------- #
-# Prompt building — the two shapes, and MBPP's unguessable entry point
+# Prompt building - the two shapes, and MBPP's unguessable entry point
 # --------------------------------------------------------------------------- #
 _MBPP_SHAPED = Problem(
     task_id="Mbpp/1", dataset="mbpp", language="python",
@@ -465,7 +465,7 @@ class TestWrongCodeIsRejected(unittest.TestCase):
 
     HumanEval/HumanEval+ ship a `test` field that DEFINES check(candidate) but
     never CALLS it. Grading candidate+test then just defined a function and
-    exited 0, scoring every sample `passed` — live, all 164 HumanEval and all
+    exited 0, scoring every sample `passed` - live, all 164 HumanEval and all
     164 HumanEval+ problems passed for a stub returning None, at every
     quantisation. An oracle (correct code must pass) cannot detect this, since
     a harness that never executes passes correct code too.
@@ -479,7 +479,7 @@ class TestWrongCodeIsRejected(unittest.TestCase):
                 self.assertFalse(
                     g.passed,
                     f"{p.task_id} ({name}): a stub returning None was graded "
-                    f"'{g.error_type}' — the test harness is not executing.",
+                    f"'{g.error_type}' - the test harness is not executing.",
                 )
 
     def test_humaneval_harness_is_invoked(self):
@@ -515,8 +515,8 @@ _MBPP_PLUS_ROW = {
 
 class TestMbppPlusExtendedTests(unittest.TestCase):
     def test_plus_grades_on_the_extended_harness(self):
-        """Without this, mbpp_plus read `test_list` — the ORIGINAL three MBPP
-        asserts — making it a byte-identical copy of mbpp's weak tests, so the
+        """Without this, mbpp_plus read `test_list` - the ORIGINAL three MBPP
+        asserts - making it a byte-identical copy of mbpp's weak tests, so the
         MBPP -> MBPP+ comparison was flat by construction."""
         p = _normalize_mbpp_rows([_MBPP_PLUS_ROW], "mbpp_plus", use_extended_test=True)[0]
         self.assertEqual(p.test_code, _MBPP_PLUS_ROW["test"].strip())
@@ -590,7 +590,7 @@ class _RecordingServer:
 
     When it receives a system_prompt (agentic), it replies with a multi-turn
     conversation whose code is in the FINAL assistant message, after a tool turn
-    — the shape last_assistant_message must read past."""
+    - the shape last_assistant_message must read past."""
 
     def __init__(self, fail_after: int | None = None):
         self.requests: list[Request] = []

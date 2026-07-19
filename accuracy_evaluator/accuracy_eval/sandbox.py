@@ -1,18 +1,9 @@
 """
-Sandbox: run model-generated code + tests in a separate process with a timeout.
+Runs the generated code plus its tests in a subprocess with a timeout.
 
-This is a FIRST-CUT sandbox (subprocess + timeout). It is intentionally simple
-and dependency-free so the pipeline runs anywhere today. For the real grading of
-untrusted int4-model output, swap this for EvalPlus's evaluator (or add resource
-limits / containerization). The rest of the pipeline does not change when you do
-— it only calls `run_code` / `run_cpp`.
-
-Two runners, one ExecResult vocabulary, so the error taxonomy stays comparable
-across languages:
-  run_code  — Python: interpret the file.
-  run_cpp   — C++ (MultiPL-E): compile with g++, then run the binary. A compile
-              error maps to "syntax_error", since it is the same thing the Python
-              side means by it: the answer failed statically, before any test ran.
+run_code runs Python directly, run_cpp compiles with g++ first and then runs
+the binary. Both return the same ExecResult, so the error types stay comparable
+between the two languages (a C++ compile error counts as syntax_error).
 """
 from __future__ import annotations
 
@@ -99,7 +90,7 @@ def run_cpp(source: str, timeout: float = 10.0,
 
     Raises RuntimeError when no compiler is present rather than returning a
     failure. Without one EVERY C++ sample would grade as syntax_error and the
-    run would report pass@1 = 0 — indistinguishable from a model that simply
+    run would report pass@1 = 0 - indistinguishable from a model that simply
     cannot write C++. That is a result-invalidating misconfiguration, so it must
     stop the run, not quietly score it.
     """
@@ -108,7 +99,7 @@ def run_cpp(source: str, timeout: float = 10.0,
         raise RuntimeError(
             "No C++ compiler found on PATH (looked for: "
             f"{', '.join(_CPP_COMPILERS)}). The C++ benchmarks cannot be graded "
-            "without one — every sample would otherwise look like a compile "
+            "without one - every sample would otherwise look like a compile "
             "failure and pass@1 would read 0. Install g++ (`apt-get install -y "
             "g++`); it is preinstalled on Kaggle/Colab. To skip C++ instead, "
             "select only the Python datasets (e.g. DATASETS='humaneval mbpp')."
@@ -151,7 +142,7 @@ def run_cpp(source: str, timeout: float = 10.0,
 
         stderr = (proc.stderr or "").strip()
         # A failed assert() calls abort(), so the harness dies on SIGABRT with
-        # "Assertion `...' failed." on stderr — C++'s wrong_answer.
+        # "Assertion `...' failed." on stderr - C++'s wrong_answer.
         if "Assertion" in stderr and "failed" in stderr:
             status = "wrong_answer"
         else:

@@ -1,19 +1,11 @@
 """
-Grader: takes a candidate code string and a Problem, decides pass/fail with a
-clear error taxonomy. Grading is the pluggable seam — today it uses the local
-subprocess sandbox; later `backend="evalplus"` can route to EvalPlus instead.
+Grader: runs a candidate against a Problem's tests and classifies the result.
 
-Assembling "candidate + tests" into a runnable program is language-specific:
-
-  Python  — the benchmarks ship a self-contained test block, so the program is
-            simply candidate + test_code.
-  C++     — MultiPL-E's `prompt` ends with an OPEN function body and its `tests`
-            begin with the matching `}` before `int main()`. Its native contract
-            is therefore prompt + completion + tests. We prompt instruct-style
-            ("return the complete function"), so the model usually returns a
-            whole function instead of a body — in which case that leading `}`
-            would close a brace nobody opened, and every sample would fail to
-            compile. _build_program handles both shapes.
+Building the runnable file differs by language. Python is just
+candidate + test_code. For C++ MultiPL-E expects prompt + completion + tests,
+because its prompt ends with an open function body and its tests start with the
+closing brace. Our prompt asks for a whole function though, so _build_program
+checks which shape came back and assembles accordingly.
 """
 from __future__ import annotations
 
@@ -54,21 +46,12 @@ _CPP_MAIN_RE = re.compile(
 
 
 def _strip_cpp_main(code: str) -> str:
-    """Remove a `main()` the model defined for its own testing.
+    """Remove a main() the model wrote, since the harness supplies its own.
 
-    The graded program always supplies MultiPL-E's own `int main()`, so a second
-    one makes the translation unit fail to compile with "redefinition of
-    'int main()'" — the answer is then scored `syntax_error` even when the
-    function under test is perfectly correct.
-
-    This is routine in AGENTIC runs: to call `execute_cpp` the model must write a
-    complete, runnable program including `main()`, and it commonly keeps that
-    `main()` in its final answer. Measured on a live agentic run, 117 of 145 C++
-    compile failures were exactly this collision.
-
-    Removes the `main` body by brace matching from its opening `{`, so only that
-    function is dropped and any helpers around it survive. Code with no `main`
-    is returned unchanged, which is the usual direct-mode case.
+    Two main()s give "redefinition of 'int main()'" and the sample is scored
+    syntax_error even if the function is correct. Happens a lot in agentic mode,
+    where the model writes a full program to run through execute_cpp and keeps
+    it in the answer. Brace-matches the body so helpers around it survive.
     """
     match = _CPP_MAIN_RE.search(code)
     if not match:
@@ -110,16 +93,11 @@ def _build_program(code: str, problem: Problem) -> str:
 
 
 def _is_no_code(code: str, problem: Problem) -> bool:
-    """Whether the model failed to answer with code at all.
+    """True if the answer contains no usable code.
 
-    Python demands the entry point by name: the tests call it, so an answer that
-    does not define it can never pass.
-
-    C++ deliberately does NOT demand a signature. A bare function body is a legal
-    answer under MultiPL-E's completion contract and still compiles once wrapped
-    by the prompt, so requiring one would mark correct answers `no_code` — the
-    same false-negative that made MBPP score ~0. Prose is still caught: real code
-    carries at least one of ; { }.
+    Python needs the entry point by name, since that is what the tests call.
+    C++ does not: a bare body is valid once the prompt wraps it, so we only
+    check for something code-like (a ; { or }) to filter out plain prose.
     """
     if not code or not code.strip():
         return True

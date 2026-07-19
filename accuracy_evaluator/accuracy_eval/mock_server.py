@@ -1,24 +1,14 @@
 """
-MockInferenceServer — a test double that satisfies the InferenceServer contract
-WITHOUT any model. This is what lets the evaluator be developed and demoed today,
-before the real server exists, and is the proof that grading is decoupled from
-generation: the day the real server lands, you pass it instead of this and change
-nothing else.
-
-It only reads `request.prompt` (contract-respecting). It is seeded with the same
-Problems the runner uses, rebuilds each prompt with the same prompt builder, and
-returns code keyed on the prompt it receives.
+A fake InferenceServer for testing and for the offline demo, so the pipeline
+can run with no model at all. It looks up the answer by prompt.
 
 Modes:
-  "oracle" — returns the canonical solution (expect pass@1 = 1.0)
-  "buggy"  — returns a stub that compiles but fails tests (expect failures)
-  "empty"  — returns prose with no code (expect "no_code")
+  "oracle" - the canonical solution, so pass@1 should be 1.0
+  "buggy"  - a stub that runs but fails the tests
+  "empty"  - prose with no code, so no_code
 
-Python-only in practice: every mode replays `canonical_solution`, and the C++
-benchmarks (MultiPL-E) ship none — there is no reference implementation to
-replay, and the "buggy" stub below is Python syntax. Feed it the Python datasets
-(datasets_loader.PYTHON_LOADERS); the C++ path is exercised against a live model,
-or in the tests via a hand-written C++ fixture.
+Python only, since every mode replays canonical_solution and MultiPL-E does not
+ship one (see PYTHON_LOADERS).
 """
 from __future__ import annotations
 
@@ -42,15 +32,10 @@ class MockInferenceServer:
 
     @staticmethod
     def _materialize(p: Problem) -> str:
-        """Normalize a canonical solution to a full, runnable function.
+        """Turn a canonical solution into a runnable function.
 
-        HumanEval-style canonical solutions (HumanEval and HumanEval+) are just a
-        body to append under the prompt's signature; MBPP-style ones are already a
-        complete function. Detect which by checking whether the canonical already
-        defines the entry point, so this stays correct as new datasets are added.
-
-        NOTE: MultiPL-E (the C++ benchmarks) ships no canonical solution, so
-        oracle mode is meaningless there — see MockInferenceServer's docstring."""
+        HumanEval solutions are only a body to put under the prompt's signature,
+        MBPP ones are already whole functions, so check which we have."""
         if defines_entry_point(p.canonical_solution, p.entry_point, p.language):
             return p.canonical_solution
         return p.prompt + p.canonical_solution

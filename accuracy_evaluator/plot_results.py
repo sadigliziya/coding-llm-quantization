@@ -1,33 +1,16 @@
 """
-Standalone plotting for accuracy-evaluator results. Reads the per-problem JSONL
-files that `run_demo.py` / `run_demo_live.py` already write (via runner.evaluate)
-and renders two figures. It never touches the evaluator, the result schema, or
-the demos — it only *reads* result files.
+Plots the result JSONL files the demos write. Only reads them, never touches
+the evaluator itself.
 
-Two plots:
-  1. error_type_breakdown.png — for each config_id, the % of evaluated samples in
-     each error_type, stacked to 100%. Shows HOW a config fails, not just how often.
-  2. pass_at_1_by_dataset.png — pass@1 = mean(passed) per (dataset, config_id),
-     grouped bars. Shows accuracy per benchmark, incl. the HumanEval -> HumanEval+
-     hardening effect.
-
-Usage (one or more result files; rows are grouped by their existing config_id):
+Makes two figures: error_type_breakdown.png (how each config fails) and
+pass_at_1_by_dataset.png (pass@1 per benchmark). Rows are grouped by config_id.
 
     python plot_results.py results_live.jsonl
-    python plot_results.py results_oracle.jsonl results_buggy.jsonl results_empty.jsonl
     python plot_results.py results_*.jsonl --outdir plots
+    python plot_results.py results_*.jsonl --outdir plots --by-language
 
-    # Python and C++ plotted separately, into <outdir>/python/ and <outdir>/cpp/
-    python plot_results.py results_live.jsonl --outdir plots --by-language
-
---by-language keeps the two languages apart because they answer different
-questions: mixing a C++ bar in beside the Python ones invites reading a
-language gap as a quantization effect. It also keeps the error taxonomy honest,
-since `syntax_error` means "failed to compile" in C++ and "failed to parse" in
-Python.
-
-Only dependency beyond the standard library is matplotlib (already required by
-this project); aggregation uses json + collections, so pandas is not needed.
+--by-language puts Python and C++ in separate folders, since they answer
+different questions and syntax_error does not mean the same thing in both.
 """
 from __future__ import annotations
 
@@ -71,7 +54,7 @@ def language_of(row: dict) -> str:
     """The row's language.
 
     `language` is written by runner.ResultRow, but result files produced before
-    it existed do not carry it — fall back to the dataset name so old JSONL
+    it existed do not carry it - fall back to the dataset name so old JSONL
     still plots instead of erroring or collapsing into one bucket.
     """
     language = row.get("language")

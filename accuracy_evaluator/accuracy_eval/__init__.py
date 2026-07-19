@@ -1,5 +1,5 @@
 """
-Accuracy Evaluator — judges the correctness of code produced by an inference
+Accuracy Evaluator - judges the correctness of code produced by an inference
 server, independent of the generation pipeline (see the architecture diagram).
 
 Public API:
@@ -8,7 +8,7 @@ Public API:
     source_policy                    -> where datasets are loaded from ($ACCURACY_DATASET_SOURCE)
     MockInferenceServer -> a contract-satisfying test double (no live model)
 
-`client.LiveInferenceServer` is deliberately NOT re-exported: it imports
+`client.LiveInferenceServer` is not re-exported here, because it imports
 `requests`, and everything else here stays importable with no third-party
 packages so the offline demo and the test suite need no install.
 """
