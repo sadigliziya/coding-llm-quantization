@@ -6,6 +6,7 @@ request. All Hugging Face / torch specifics should be in this script
 
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 import re
@@ -223,7 +224,7 @@ class ModelRunner:
                 ],
             })
             for c in calls:
-                result = self._run_tool(c["name"], c["arguments"])
+                result = self._run_tool(c["name"], c["arguments"], messages)
                 tool_calls_made += 1
                 messages.append({"role": "tool", "name": c["name"], "content": result})
         else:
@@ -361,18 +362,31 @@ class ModelRunner:
             gen_kwargs["do_sample"] = False
         return gen_kwargs
 
-    def _run_tool(self, name: str, arguments: Dict) -> str:
+    def _run_tool(self, name: str, arguments: Dict, messages: List[Dict]) -> str:
         """Execute a parsed tool call, returning its output as a string.
 
         Never raises: an unknown tool, bad arguments, or a tool that throws all
         become an error string that is handed back to the model as the tool's
         result, so the agent can read the failure and adapt on its next turn.
+
+        ``messages`` (the conversation so far, NOT including this call's own
+        result) is passed to the tool as ``_messages`` ONLY if its function
+        signature declares that parameter - an opt-in via signature
+        introspection so existing tools (execute_python,
+        check_python_syntax, ...) are completely unaffected and never see
+        it. check_security/verify_security_fix use this to warn the model
+        when its current attempt is a regression vs. an earlier attempt in
+        the same conversation - see
+        security/PROPOSAL_regression_protection_for_agent.md.
         """
         tool = self._tools_by_name.get(name)
         if tool is None:
             return f"Error: unknown tool '{name}'."
+        extra = {}
+        if "_messages" in inspect.signature(tool.func).parameters:
+            extra["_messages"] = messages
         try:
-            result = tool.func(**arguments)
+            result = tool.func(**arguments, **extra)
         except TypeError as exc:
             # Almost always wrong/missing arguments for the callable.
             return f"Error: invalid arguments for tool '{name}': {exc}"

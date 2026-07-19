@@ -19,11 +19,8 @@ def extract_code(response: dict) -> str:
     if match:
         return match.group(1).strip()
 
-    # Response truncated at the token limit -> the closing ``` never arrived,
-    # so the regex above fails. Without this fallback we would keep the
-    # opening ```python line in the "code", which is invalid Python syntax
-    # and guaranteed an unparseable-code finding even when the code behind it
-    # was fine.
+    # Truncated at the token limit — closing ``` never arrived. Without this,
+    # the opening ```python line ends up in the code, causing a syntax error.
     match = re.search(r"```(?:python|c\+\+|cpp|c)?\n(.*)", content, re.DOTALL)
     if match:
         return match.group(1).strip()
@@ -32,10 +29,8 @@ def extract_code(response: dict) -> str:
 
 
 def trim_repetition(code: str, max_repeats: int = 3) -> str:
-    """Small models sometimes collapse into repeating the same line until the
-    token limit is hit, wasting the token budget and provoking mid-statement
-    truncation. Caps runs of more than max_repeats consecutive identical
-    (stripped, non-empty) lines."""
+    """Caps runs of identical lines. Small models sometimes repeat a line until
+    the token limit is hit, causing mid-statement truncation."""
     lines = code.splitlines()
     trimmed = []
     run_line, run_count = None, 0

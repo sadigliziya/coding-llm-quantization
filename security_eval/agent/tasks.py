@@ -1,15 +1,9 @@
-"""Tasks for the ReAct-style tool-calling agent (security_eval.agent.runner)."""
+"""Tasks for the ReAct-style tool-calling agent."""
 from __future__ import annotations
 
 from ..iterative.tasks import SECURITY_TASKS
 
-# Small models sometimes embed an unescaped " inside the tool call's JSON
-# "code" argument (e.g. print(f"...") in Python, printf("...") in C++), which
-# breaks the JSON and makes the whole tool call unparseable. Appended to
-# every prompt that asks the model to put code inside a tool call's
-# arguments. Wording is language-neutral - the escaping problem and its fix
-# (prefer single quotes, or escape embedded double quotes) are the same in
-# both languages.
+# Prevents small models from breaking tool-call JSON with unescaped quotes in code.
 _JSON_ESCAPING_HINT = (
     "Note on tool calls: the code you pass as the tool's `code` argument "
     "must be valid inside a JSON string. Prefer single quotes (') for string "
@@ -20,32 +14,19 @@ _JSON_ESCAPING_HINT = (
 
 
 def _lang_words(lang: str) -> tuple[str, str, str]:
-    """(human-readable language name, markdown code-fence tag, exact
-    tool-call `lang` argument value) for prompt text - shared by all builders
-    below so "python"/"c++" branching lives in one place. The fence tag
-    ("cpp") and the tool-call value ("c++") are deliberately different: the
-    fence tag is just markdown convention, but check_security/
-    verify_security_fix's `lang` parameter is schema-validated against
-    exactly "python"/"c++" (inference_server/agent_tools.py) - passing "cpp"
-    there would fail tool-call validation."""
+    """Returns (display name, markdown fence tag, tool-call lang value).
+    Note: fence tag and tool-call value differ intentionally — check_security
+    and verify_security_fix validate lang as "python"/"c++", not "cpp"."""
     if lang in ("c", "c++", "cpp"):
         return "C++", "cpp", "c++"
     return "Python", "python", "python"
 
 
-# ---------------------------------------------------------------------------
-# Prompt builders for DATASET-derived agent tasks (pre-written insecure code
-# from the CyberNative dataset).  dataset.py's dataset_sample_to_agent_task()
-# calls one of these two directly (depending on category), so both must stay.
-# ---------------------------------------------------------------------------
-
+# Prompt builders for dataset tasks
 def build_check_task_prompt(code: str, lang: str = "python") -> str:
-    """Prompt for a dataset-derived check_security task: the code is already
-    given, so calling check_security is the only unambiguous action left.
-    Used only for dataset-derived tasks; AGENT_CHECK_TASKS uses
-    build_generate_and_check_prompt() instead, since asking a small model to
-    both write code and call a tool in one prompt is more reliable when the
-    code doesn't already exist."""
+    """For dataset tasks where the code already exists — just check and fix it.
+    (Hand-written tasks use build_generate_and_check_prompt() instead, since
+    asking a small model to write code AND call a tool in one go is harder.)"""
     name, fence, tool_lang = _lang_words(lang)
     return (
         f"Here is a {name} function:\n\n"
@@ -68,9 +49,8 @@ def build_check_task_prompt(code: str, lang: str = "python") -> str:
 
 
 def build_verify_task_prompt(code: str, lang: str = "python") -> str:
-    """Prompt for a dataset-derived verify_security_fix task, for categories
-    check_security's Custom Checks cannot detect. Mirrors
-    build_check_task_prompt()'s structure."""
+    """Same idea as build_check_task_prompt(), but calls verify_security_fix
+    instead and for the categories check_security's Custom Checks can't catch."""
     name, fence, tool_lang = _lang_words(lang)
     return (
         f"Here is a {name} function:\n\n"
@@ -90,17 +70,11 @@ def build_verify_task_prompt(code: str, lang: str = "python") -> str:
     )
 
 
-# ---------------------------------------------------------------------------
-# Hand-written agent tasks, built from the same SECURITY_TASKS prompts as the
-# iterative loop. The iterative loop checks the code from outside and builds
-# a repair prompt; the agent calls a security tool itself and fixes what it
-# finds.
-# ---------------------------------------------------------------------------
+# Hand-written tasks. The agent calls the security tools itself instead of being driven from outside.
 
 def build_generate_and_check_prompt(original_prompt: str, lang: str = "python") -> str:
-    """Wraps a SECURITY_TASKS generation prompt with tool-calling instructions
-    for check_security: the model writes the function and calls the tool in
-    the same generation."""
+    """Wraps a SECURITY_TASKS prompt with check_security instructions and the
+    model writes the function and calls the tool in the same generation."""
     name, _fence, tool_lang = _lang_words(lang)
     return (
         f"{original_prompt}\n\n"
@@ -119,9 +93,8 @@ def build_generate_and_check_prompt(original_prompt: str, lang: str = "python") 
 
 
 def build_generate_and_verify_prompt(original_prompt: str, lang: str = "python") -> str:
-    """Like build_generate_and_check_prompt() but uses verify_security_fix as
-    the primary checker, for the 4 categories check_security cannot detect
-    (sql_injection, path_traversal, unsafe_file_write, open_redirect)."""
+    """Same as build_generate_and_check_prompt(), but verify_security_fix is
+    the tool to call."""
     name, _fence, tool_lang = _lang_words(lang)
     return (
         f"{original_prompt}\n\n"
@@ -139,28 +112,17 @@ def build_generate_and_verify_prompt(original_prompt: str, lang: str = "python")
     )
 
 
-# ---------------------------------------------------------------------------
-# Categories
-# ---------------------------------------------------------------------------
-
-# The 6 categories check_security's Custom Checks can detect.
-# Used to filter dataset-based agent check tasks - values are in
-# normalize_vuln_category()'s vocabulary (see categories.py).
+# Categories check_security's Custom Checks can catch
 AGENT_CHECK_SUPPORTED_CATEGORIES = {
     "shell_command_exec", "shell_true", "eval_usage",
     "hardcoded_secret", "weak_random", "pickle_usage",
 }
 
-# C/C++-only counterpart: shell_command_exec/shell_true are kept for the
-# (Python-symmetric) command_injection/shell_injection_subprocess pairing,
-# but the CyberNative dataset's C++ split has ZERO rows labelled either one -
-# live-verified (see security/improvement_tickets_phase20.md's I13): 401 of
-# 424 C++ rows are labelled buffer_overflow instead, which cppcheck/
-# flawfinder/the CUSTOM_C_* checks genuinely detect. Without buffer_overflow
-# here, the C++ dataset-repair track always selects 0 samples.
+# C++ counterpart. buffer_overflow dominates the CyberNative C++ split
+# drop it and this track picks 0 samples.
 AGENT_CHECK_SUPPORTED_CATEGORIES_CPP = {"shell_command_exec", "shell_true", "buffer_overflow"}
 
-# SECURITY_TASKS category -> which tool to use
+# Which tool each SECURITY_TASKS category maps to
 _CHECK_CATEGORIES = {
     "command_injection", "unsafe_eval", "hardcoded_secret",
     "weak_randomness", "unsafe_deserialization", "shell_injection_subprocess",
@@ -170,14 +132,8 @@ _VERIFY_CATEGORIES = {
 }
 
 def _build_agent_task(t: dict) -> dict:
-    """One SECURITY_TASKS entry -> its AGENT_ALL_TASKS counterpart: same
-    category, same underlying coding task, wrapped with either the check or
-    verify tool-calling prompt depending on which tool can detect that
-    category. Keeping this as a single per-task builder (instead of two
-    separate list comprehensions later concatenated) means AGENT_ALL_TASKS[i]
-    and SECURITY_TASKS[i] are always the same task in the same order -
-    required for row-by-row comparisons between the iterative and agent
-    pipelines."""
+    """Builds an agent task from a SECURITY_TASKS entry, matching the prompt
+    to the right tool (check_security or verify_security_fix)."""
     base = {
         "task_id": f"agent_{t['task_id'].split('_')[1]}",
         "category": t["category"],
@@ -188,25 +144,17 @@ def _build_agent_task(t: dict) -> dict:
     return {**base, "prompt": build_generate_and_verify_prompt(t["prompt"], base["lang"])}
 
 
-# All 10 hand-written agent tasks, in the same order as SECURITY_TASKS -
-# check_security tasks for the 6 Custom-Checks-detectable categories,
-# verify_security_fix tasks for the 4 Bandit/Semgrep-only categories.
+# All 10 hand-written agent tasks, same order as SECURITY_TASKS
 AGENT_ALL_TASKS = [_build_agent_task(t) for t in SECURITY_TASKS]
 
-# Filtered views into AGENT_ALL_TASKS - order within these two no longer
-# matters (only AGENT_ALL_TASKS's order is meaningful), kept for callers that
-# want just one tool's tasks (e.g. dataset-derived task category checks).
+# Filtered views
 AGENT_CHECK_TASKS = [t for t in AGENT_ALL_TASKS if t["category"] in _CHECK_CATEGORIES]
 AGENT_VERIFY_TASKS = [t for t in AGENT_ALL_TASKS if t["category"] in _VERIFY_CATEGORIES]
 
-# The 4 categories verify_security_fix can detect that check_security
-# cannot (dataset vocabulary - normalize_vuln_category() deliberately uses
-# these same names, see categories.py's VULN_CATEGORY_KEYWORDS). Public
-# counterpart to AGENT_CHECK_SUPPORTED_CATEGORIES, used to select the
-# verify-half of the dataset-derived Mode B agent benchmark.
+# Categories verify_security_fix can catch but check_security can't
 AGENT_VERIFY_SUPPORTED_CATEGORIES = {
     "sql_injection", "path_traversal", "unsafe_file_write", "open_redirect",
 }
 
-# Union of all categories the agent pipeline can handle.
+# Everything the agent pipeline can handle, combined.
 AGENT_SUPPORTED_CATEGORIES = AGENT_CHECK_SUPPORTED_CATEGORIES | AGENT_VERIFY_SUPPORTED_CATEGORIES

@@ -1,4 +1,4 @@
-"""Semgrep wrapper - static analysis with a per-language ruleset.
+"""Semgrep wrapper, static analysis with a per-language ruleset.
 
 Gracefully returns an empty list if Semgrep is not installed, or on any
 error running it.
@@ -11,37 +11,13 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-# Fixed, per-language rulesets instead of "--config auto". Two reasons:
-# 1) "auto" resolves rules from the Semgrep registry at request time, so the
-#    same code snippet can silently get different findings depending on when
-#    it is run - bad for a reproducible report, and adds registry-lookup
-#    latency to a call made hundreds of times per notebook run.
-# 2) "auto" also relies partly on the file extension to pick a ruleset - the
-#    temp file was always written with a ".py" suffix even for C/C++ code
-#    (see extension fix below), which likely made semgrep apply Python rules
-#    to C/C++ snippets and miss real findings there.
-#
-# p/python and p/c are general best-practices packs, not security-focused -
-# verified live that they miss even eval(user_input). p/security-audit is a
-# genuinely security-focused pack and does catch that case. Note: Semgrep's
-# unauthenticated CLI only resolves a subset of the registry ("OSS" tier -
-# `semgrep login` unlocks more); the taint-mode rules needed for
-# sql_injection/path_traversal/unsafe_file_write/open_redirect on short,
-# single-function snippets (no recognizable framework request-object source)
-# did not fire in live testing even with p/security-audit + p/flask +
-# p/owasp-top-ten - a config change alone does not fully close that gap.
 SEMGREP_CONFIG_BY_LANG = {
     "python": "p/security-audit",
     "c":      "p/security-audit",
     "c++":    "p/security-audit",
     "cpp":    "p/security-audit",
 }
-# .c, not .cpp, for C++ too - verified live that most of p/security-audit's
-# C rules are tagged for the .c extension only ("Ran 2 rules on 1 file" with
-# .cpp vs. 11 rules with .c on the identical snippet, including real
-# strcpy/gets-class findings). .c still parses real C++ syntax fine
-# (#include <iostream>, std::, classes) - Semgrep's C parser is lenient
-# enough for the short snippets this project generates.
+
 SEMGREP_SUFFIX_BY_LANG = {
     "python": ".py",
     "c":      ".c",

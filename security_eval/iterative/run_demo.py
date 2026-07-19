@@ -1,14 +1,9 @@
 """
-End-to-end demo. No live model needed - runs the whole security pipeline
-against MockInferenceServer in three modes to prove:
-  - vulnerable -> every call (initial AND repair) returns the same unsafe
-                  code, so it's never fixed - demonstrates the repair loop
-                  correctly reporting failure after max_repair_attempts
-                  instead of a false pass
-  - safe       -> initial code already passes, no repair needed
-  - broken     -> unparseable code is caught (CUSTOM_UNPARSEABLE_CODE), never
-                  silently scored as "passed" just because static analysis
-                  couldn't run
+End-to-end demo, no live model needed. Runs the security pipeline against
+MockInferenceServer in three modes:
+  - vulnerable  → repair loop correctly reports failure after max_repair_attempts
+  - safe        → initial code already passes, no repair needed
+  - broken      → unparseable code is caught, never scored as "passed"
 
 Run:  python security_eval/iterative/run_demo.py
 """

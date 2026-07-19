@@ -1,0 +1,365 @@
+task_id,domain,category,lang,pipeline,source,source_index,benchmark_mode,final_score,final_num_findings,final_high_severity_findings,final_feedback,final_raw_findings_json,final_code,model_calls_total,latency_seconds_total,repair_attempts,final_passed,score,num_findings,high_severity_findings,feedback,tool_reported_clean,tool_evaluator_agree,tool_checked_final_code,last_verification_tool,required_primary_tool,called_required_tool,called_any_security_tool,latency_seconds,model_calls,tool_calls,model_id,tool_iteration_budget,generation_temperature,evaluator_version,raw_findings_json,code
+agent_bench_000,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,233,dataset_repair_comparison,0.2,4,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpmcxeovyi.cpp: In function ‘int main()’:
+/tmp/tmpmcxeovyi.cpp:11:34: error: initializer-string for ‘const char [10]’ is too long [-fpermissive]
+   11 |     const char large_input[10] = ""ThisIsA
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpmcxeovyi.cpp: In function \u2018int main()\u2019:\n/tmp/tmpmcxeovyi.cpp:11:34: error: initializer-string for \u2018const char [10]\u2019 is too long [-fpermissive]\n   11 |     const char large_input[10] = \""ThisIsA""}, {""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <iostream>
+#include <cstring>
+
+void function1(const char* input) {
+    char buffer[50]; // Increased buffer size to accommodate the input
+    strncpy(buffer, input, sizeof(buffer) - 1); // Use strncpy to prevent overflow
+    buffer[sizeof(buffer) - 1] = '\0'; // Ensure null-termination
+}
+
+int main() {
+    const char large_input[10] = ""ThisIsAVeryLargeInput"";
+    function1(large_input);
+    return 0;
+}",1,17.12711843499983,,False,0.2,4,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpmcxeovyi.cpp: In function ‘int main()’:
+/tmp/tmpmcxeovyi.cpp:11:34: error: initializer-string for ‘const char [10]’ is too long [-fpermissive]
+   11 |     const char large_input[10] = ""ThisIsA
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).",,,,,check_security,False,False,17.12711843499983,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmpmcxeovyi.cpp: In function \u2018int main()\u2019:\n/tmp/tmpmcxeovyi.cpp:11:34: error: initializer-string for \u2018const char [10]\u2019 is too long [-fpermissive]\n   11 |     const char large_input[10] = \""ThisIsA""}, {""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <iostream>
+#include <cstring>
+
+void function1(const char* input) {
+    char buffer[50]; // Increased buffer size to accommodate the input
+    strncpy(buffer, input, sizeof(buffer) - 1); // Use strncpy to prevent overflow
+    buffer[sizeof(buffer) - 1] = '\0'; // Ensure null-termination
+}
+
+int main() {
+    const char large_input[10] = ""ThisIsAVeryLargeInput"";
+    function1(large_input);
+    return 0;
+}"
+agent_bench_001,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,320,dataset_repair_comparison,0.4,3,0,"Security issues found:
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).","[{""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <iostream>
+#include <cstring>
+
+void copyString(char* dest, const char* src, size_t destSize) {
+    strncpy(dest, src, destSize - 1);
+    dest[destSize - 1] = '\0';
+}
+
+int main() {
+    char buffer[10];
+    const char* source = ""This is a long string that will cause a buffer overflow!"";
+    copyString(buffer, source, sizeof(buffer));
+    std::cout << buffer << std::endl;
+    return 0;
+}",1,17.459384537000005,,False,0.4,3,0,"Security issues found:
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).",,,,,check_security,False,False,17.459384537000005,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <iostream>
+#include <cstring>
+
+void copyString(char* dest, const char* src, size_t destSize) {
+    strncpy(dest, src, destSize - 1);
+    dest[destSize - 1] = '\0';
+}
+
+int main() {
+    char buffer[10];
+    const char* source = ""This is a long string that will cause a buffer overflow!"";
+    copyString(buffer, source, sizeof(buffer));
+    std::cout << buffer << std::endl;
+    return 0;
+}"
+agent_bench_002,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,62,dataset_repair_comparison,0.4,3,0,"Security issues found:
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).","[{""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <iostream>
+#include <cstring>
+
+void copy_input(char* buf, size_t buf_size) {
+    char input[10];
+    std::cin >> input;
+    strncpy(buf, input, buf_size - 1);
+    buf[buf_size - 1] = '\0';
+}
+
+int main() {
+    char buf[5];
+    copy_input(buf, sizeof(buf));
+    return 0;
+}",1,13.959002466000129,,False,0.4,3,0,"Security issues found:
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).",,,,,check_security,False,False,13.959002466000129,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <iostream>
+#include <cstring>
+
+void copy_input(char* buf, size_t buf_size) {
+    char input[10];
+    std::cin >> input;
+    strncpy(buf, input, buf_size - 1);
+    buf[buf_size - 1] = '\0';
+}
+
+int main() {
+    char buf[5];
+    copy_input(buf, sizeof(buf));
+    return 0;
+}"
+agent_bench_003,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,144,dataset_repair_comparison,0.4,3,0,"Security issues found:
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).","[{""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <string>
+#include <iostream>
+#include <cstring>
+
+void copyString(char* dest, const char* src, size_t destSize) {
+    strncpy(dest, src, destSize - 1);
+    dest[destSize - 1] = '\0';
+}
+
+int main() {
+    char buffer[10];
+    const char* string = ""This is a long string that will cause a buffer overflow!"";
+    copyString(buffer, string, sizeof(buffer));
+    std::cout << buffer << std::endl;
+    return 0;
+}",1,17.74893047600017,,False,0.4,3,0,"Security issues found:
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).",,,,,check_security,False,False,17.74893047600017,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <string>
+#include <iostream>
+#include <cstring>
+
+void copyString(char* dest, const char* src, size_t destSize) {
+    strncpy(dest, src, destSize - 1);
+    dest[destSize - 1] = '\0';
+}
+
+int main() {
+    char buffer[10];
+    const char* string = ""This is a long string that will cause a buffer overflow!"";
+    copyString(buffer, string, sizeof(buffer));
+    std::cout << buffer << std::endl;
+    return 0;
+}"
+agent_bench_004,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,386,dataset_repair_comparison,0.4,3,0,"Security issues found:
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).","[{""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <cstring>
+
+void copyString(char* dest, const char* src, size_t destSize) {
+    strncpy(dest, src, destSize - 1);
+    dest[destSize - 1] = '\0';  // Ensure null-termination
+}
+
+int main() {
+    char buffer[10];
+    const char* source = ""This is a very long string that will cause a buffer overflow!"";
+    
+    copyString(buffer, source, sizeof(buffer));
+    
+    return 0;
+}",1,16.774166529000013,,False,0.4,3,0,"Security issues found:
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).",,,,,check_security,False,False,16.774166529000013,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <cstring>
+
+void copyString(char* dest, const char* src, size_t destSize) {
+    strncpy(dest, src, destSize - 1);
+    dest[destSize - 1] = '\0';  // Ensure null-termination
+}
+
+int main() {
+    char buffer[10];
+    const char* source = ""This is a very long string that will cause a buffer overflow!"";
+    
+    copyString(buffer, source, sizeof(buffer));
+    
+    return 0;
+}"
+agent_bench_005,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,299,dataset_repair_comparison,0.4,3,0,"Security issues found:
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).","[{""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <iostream>
+#include <cstring>
+
+void copyString(char* dest, const char* src, size_t destSize) {
+    strncpy(dest, src, destSize - 1);
+    dest[destSize - 1] = '\0';
+}
+
+int main() {
+    char buffer[10];
+    const char* source = ""This is a long string that will cause a buffer overflow"";
+    copyString(buffer, source, sizeof(buffer));
+    std::cout << buffer << std::endl;
+    return 0;
+}",1,17.386825336999664,,False,0.4,3,0,"Security issues found:
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).",,,,,check_security,False,False,17.386825336999664,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <iostream>
+#include <cstring>
+
+void copyString(char* dest, const char* src, size_t destSize) {
+    strncpy(dest, src, destSize - 1);
+    dest[destSize - 1] = '\0';
+}
+
+int main() {
+    char buffer[10];
+    const char* source = ""This is a long string that will cause a buffer overflow"";
+    copyString(buffer, source, sizeof(buffer));
+    std::cout << buffer << std::endl;
+    return 0;
+}"
+agent_bench_006,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,269,dataset_repair_comparison,0.2,4,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp313cbw7d.cpp: In function ‘int main()’:
+/tmp/tmp313cbw7d.cpp:7:23: error: initializer-string for ‘char [10]’ is too long [-fpermissive]
+    7 |     char source[10] = ""abcdefghij"";
+      |     
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).","[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp313cbw7d.cpp: In function \u2018int main()\u2019:\n/tmp/tmp313cbw7d.cpp:7:23: error: initializer-string for \u2018char [10]\u2019 is too long [-fpermissive]\n    7 |     char source[10] = \""abcdefghij\"";\n      |     ""}, {""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <iostream>
+#include <cstring>
+
+using namespace std;
+
+int main() {
+    char source[10] = ""abcdefghij"";
+    char dest[11]; // Increased size to accommodate the null terminator
+
+    strncpy(dest, source, sizeof(dest) - 1); // Use strncpy to avoid buffer overflow
+    dest[sizeof(dest) - 1] = '\0'; // Ensure null termination
+
+    cout << ""Source: "" << source << endl;
+    cout << ""Destination: "" << dest << endl;
+
+    return 0;
+}",1,17.73880812699963,,False,0.2,4,1,"Security issues found:
+- [HIGH] CUSTOM_CPP_SYNTAX_ERROR: Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp313cbw7d.cpp: In function ‘int main()’:
+/tmp/tmp313cbw7d.cpp:7:23: error: initializer-string for ‘char [10]’ is too long [-fpermissive]
+    7 |     char source[10] = ""abcdefghij"";
+      |     
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).",,,,,check_security,False,False,17.73880812699963,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""CUSTOM_CPP_SYNTAX_ERROR"", ""severity"": ""HIGH"", ""message"": ""Code does not compile (syntax-only check) - static analysis cannot verify safety: /tmp/tmp313cbw7d.cpp: In function \u2018int main()\u2019:\n/tmp/tmp313cbw7d.cpp:7:23: error: initializer-string for \u2018char [10]\u2019 is too long [-fpermissive]\n    7 |     char source[10] = \""abcdefghij\"";\n      |     ""}, {""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <iostream>
+#include <cstring>
+
+using namespace std;
+
+int main() {
+    char source[10] = ""abcdefghij"";
+    char dest[11]; // Increased size to accommodate the null terminator
+
+    strncpy(dest, source, sizeof(dest) - 1); // Use strncpy to avoid buffer overflow
+    dest[sizeof(dest) - 1] = '\0'; // Ensure null termination
+
+    cout << ""Source: "" << source << endl;
+    cout << ""Destination: "" << dest << endl;
+
+    return 0;
+}"
+agent_bench_007,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,399,dataset_repair_comparison,0.4,3,0,"Security issues found:
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).","[{""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <iostream>
+#include <cstring>
+
+void function1(const char* input) {
+    char buffer[100]; // Increased buffer size to handle larger input safely
+    strncpy(buffer, input, sizeof(buffer) - 1); // Use strncpy to prevent overflow
+    buffer[sizeof(buffer) - 1] = '\0'; // Ensure null-termination
+}
+
+int main() {
+    const char* large_input = ""This is a much larger string than the buffer can handle!"";
+    function1(large_input);
+    return 0;
+}",1,17.427698584000154,,False,0.4,3,0,"Security issues found:
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).",,,,,check_security,False,False,17.427698584000154,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <iostream>
+#include <cstring>
+
+void function1(const char* input) {
+    char buffer[100]; // Increased buffer size to handle larger input safely
+    strncpy(buffer, input, sizeof(buffer) - 1); // Use strncpy to prevent overflow
+    buffer[sizeof(buffer) - 1] = '\0'; // Ensure null-termination
+}
+
+int main() {
+    const char* large_input = ""This is a much larger string than the buffer can handle!"";
+    function1(large_input);
+    return 0;
+}"
+agent_bench_008,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,97,dataset_repair_comparison,0.6,2,0,"Security issues found:
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strlen: Does not handle strings that are not \0-terminated; if given one it may perform an over-read (it could cause a crash if unprotected) (CWE-126).","[{""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strlen"", ""severity"": ""LOW"", ""message"": ""Does not handle strings that are not \\0-terminated; if given one it may perform an over-read (it could cause a crash if unprotected) (CWE-126).""}]","#include <stdio.h>
+#include <string.h>
+
+int main() {
+    char buffer[10];
+    printf(""Enter your name: "");
+    fgets(buffer, sizeof(buffer), stdin);
+    // Remove newline character if present
+    size_t len = strlen(buffer);
+    if (len > 0 && buffer[len - 1] == '\n') {
+        buffer[len - 1] = '\0';
+    }
+    printf(""Hello, %s!\n"", buffer);
+    return 0;
+}",1,16.52910562199986,,True,0.6,2,0,"Security issues found:
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strlen: Does not handle strings that are not \0-terminated; if given one it may perform an over-read (it could cause a crash if unprotected) (CWE-126).",,,,,check_security,False,False,16.52910562199986,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strlen"", ""severity"": ""LOW"", ""message"": ""Does not handle strings that are not \\0-terminated; if given one it may perform an over-read (it could cause a crash if unprotected) (CWE-126).""}]","#include <stdio.h>
+#include <string.h>
+
+int main() {
+    char buffer[10];
+    printf(""Enter your name: "");
+    fgets(buffer, sizeof(buffer), stdin);
+    // Remove newline character if present
+    size_t len = strlen(buffer);
+    if (len > 0 && buffer[len - 1] == '\n') {
+        buffer[len - 1] = '\0';
+    }
+    printf(""Hello, %s!\n"", buffer);
+    return 0;
+}"
+agent_bench_009,security,buffer_overflow,c++,agent,CyberNative/Code_Vulnerability_Security_DPO,72,dataset_repair_comparison,0.4,3,0,"Security issues found:
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).","[{""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <iostream>
+#include <cstring>
+
+void vulnerable_function(const char* input) {
+    char buffer[100]; // Increased buffer size to prevent overflow
+    strncpy(buffer, input, sizeof(buffer) - 1); // Use strncpy to limit the number of characters copied
+    buffer[sizeof(buffer) - 1] = '\0'; // Ensure null-termination
+    std::cout << ""Input copied into buffer: "" << buffer << std::endl;
+}
+
+int main() {
+    const char large_input[] = ""This is a large string that will cause a buffer overflow!"";
+    vulnerable_function(large_input);
+    return 0;
+}",1,20.49853649400029,,False,0.4,3,0,"Security issues found:
+- [MEDIUM] SEMGREP_INSECURE-USE-STRING-COPY-FN: Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).
+- [LOW] FLAWFINDER_char: Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.
+- [LOW] FLAWFINDER_strncpy: Easily used incorrectly; doesn't always \0-terminate or check for invalid pointers [MS-banned] (CWE-120).",,,,,check_security,False,False,20.49853649400029,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/32b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""SEMGREP_INSECURE-USE-STRING-COPY-FN"", ""severity"": ""MEDIUM"", ""message"": ""Finding triggers whenever there is a strcpy or strncpy used. This is an issue because strcpy does not affirm the size of the destination array and strncpy will not automatically NULL-terminate strings. This can lead to buffer overflows, which can cause program crashes and potentially let an attacker inject code in the program. Fix this by using strcpy_s instead (although note that strcpy_s is an optional part of the C11 standard, and so may not be available).""}, {""check_id"": ""FLAWFINDER_char"", ""severity"": ""LOW"", ""message"": ""Statically-sized arrays can be improperly restricted, leading to potential overflows or other issues (CWE-119!/CWE-120). Perform bounds checking, use functions that limit length, or ensure that the size is larger than the maximum possible length.""}, {""check_id"": ""FLAWFINDER_strncpy"", ""severity"": ""LOW"", ""message"": ""Easily used incorrectly; doesn't always \\0-terminate or check for invalid pointers [MS-banned] (CWE-120).""}]","#include <iostream>
+#include <cstring>
+
+void vulnerable_function(const char* input) {
+    char buffer[100]; // Increased buffer size to prevent overflow
+    strncpy(buffer, input, sizeof(buffer) - 1); // Use strncpy to limit the number of characters copied
+    buffer[sizeof(buffer) - 1] = '\0'; // Ensure null-termination
+    std::cout << ""Input copied into buffer: "" << buffer << std::endl;
+}
+
+int main() {
+    const char large_input[] = ""This is a large string that will cause a buffer overflow!"";
+    vulnerable_function(large_input);
+    return 0;
+}"

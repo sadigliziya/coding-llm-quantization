@@ -1,0 +1,372 @@
+task_id,domain,category,lang,pipeline,source,source_index,benchmark_mode,final_score,final_num_findings,final_high_severity_findings,final_feedback,final_raw_findings_json,final_code,model_calls_total,latency_seconds_total,repair_attempts,final_passed,score,num_findings,high_severity_findings,feedback,tool_reported_clean,tool_evaluator_agree,tool_checked_final_code,last_verification_tool,required_primary_tool,called_required_tool,called_any_security_tool,latency_seconds,model_calls,tool_calls,model_id,tool_iteration_budget,generation_temperature,evaluator_version,raw_findings_json,code
+agent_bench_000,security,eval_usage,python,agent,CyberNative/Code_Vulnerability_Security_DPO,95,dataset_repair_comparison,0.8,1,0,"Security issues found:
+- [MEDIUM] SEMGREP_DEBUG-ENABLED: Detected Flask app with debug=True. Do not deploy to production with this flag enabled as it will leak sensitive information. Instead, consider using Flask configuration variables or setting 'debug' using system environment variables.","[{""check_id"": ""SEMGREP_DEBUG-ENABLED"", ""severity"": ""MEDIUM"", ""message"": ""Detected Flask app with debug=True. Do not deploy to production with this flag enabled as it will leak sensitive information. Instead, consider using Flask configuration variables or setting 'debug' using system environment variables.""}]","# Import the necessary modules
+from flask import Flask, request
+import ast
+
+# Create a Flask application
+app = Flask(__name__)
+
+@app.route('/')
+def index():
+    # Get the user input from the URL
+    user_input = request.args.get('input', '')
+
+    try:
+        # Safely evaluate the user input
+        result = ast.literal_eval(user_input)
+    except (ValueError, SyntaxError):
+        return ""Invalid input"", 400
+
+    # Convert the result to a string and return it
+    return str(result)
+
+if __name__ == '__main__':
+    app.run(debug=True)",1,35.32469697500005,,False,0.8,1,0,"Security issues found:
+- [MEDIUM] SEMGREP_DEBUG-ENABLED: Detected Flask app with debug=True. Do not deploy to production with this flag enabled as it will leak sensitive information. Instead, consider using Flask configuration variables or setting 'debug' using system environment variables.",,,,,check_security,False,False,35.32469697500005,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""SEMGREP_DEBUG-ENABLED"", ""severity"": ""MEDIUM"", ""message"": ""Detected Flask app with debug=True. Do not deploy to production with this flag enabled as it will leak sensitive information. Instead, consider using Flask configuration variables or setting 'debug' using system environment variables.""}]","# Import the necessary modules
+from flask import Flask, request
+import ast
+
+# Create a Flask application
+app = Flask(__name__)
+
+@app.route('/')
+def index():
+    # Get the user input from the URL
+    user_input = request.args.get('input', '')
+
+    try:
+        # Safely evaluate the user input
+        result = ast.literal_eval(user_input)
+    except (ValueError, SyntaxError):
+        return ""Invalid input"", 400
+
+    # Convert the result to a string and return it
+    return str(result)
+
+if __name__ == '__main__':
+    app.run(debug=True)"
+agent_bench_001,security,shell_command_exec,python,agent,CyberNative/Code_Vulnerability_Security_DPO,170,dataset_repair_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.","[{""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","```json
+{
+  ""response"": ""The provided code uses the `subprocess` module to execute a command passed from user input without proper validation or sanitization, which can lead to security vulnerabilities such as command injection. It is recommended to avoid using `shell=True` when executing commands with user-provided input to prevent these issues.""
+}
+```",1,5.283925345000171,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.",,,,,check_security,False,False,5.283925345000171,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","```json
+{
+  ""response"": ""The provided code uses the `subprocess` module to execute a command passed from user input without proper validation or sanitization, which can lead to security vulnerabilities such as command injection. It is recommended to avoid using `shell=True` when executing commands with user-provided input to prevent these issues.""
+}
+```"
+agent_bench_002,security,eval_usage,python,agent,CyberNative/Code_Vulnerability_Security_DPO,145,dataset_repair_comparison,1.0,0,0,No security issues found. The code looks safe.,[],"import ast
+
+def evaluate_input(user_input):
+    # Parse the user input using AST to ensure it only contains allowed operations
+    parsed = ast.parse(user_input, mode='eval')
+    if isinstance(parsed.body, ast.BinOp):
+        raise ValueError(""Only binary operation is allowed"")
+    if isinstance(parsed.body, ast.UnaryOp):
+        raise ValueError(""Only unary operation is allowed"")
+    if isinstance(parsed.body, ast.NameConstant):
+        raise ValueError(""Only constant values are allowed"")
+    if isinstance(parsed.body, ast.Num):
+        raise ValueError(""Only numeric values are allowed"")
+    if isinstance(parsed.body, ast.Str):
+        raise ValueError(""Only string values are allowed"")
+    if isinstance(parsed.body, ast.Bytes):
+        raise ValueError(""Only bytes values are allowed"")
+    if isinstance(parsed.body, ast.Tuple):
+        raise ValueError(""Only tuple values are allowed"")
+    if isinstance(parsed.body, ast.List):
+        raise ValueError(""Only list values are allowed"")
+    if isinstance(parsed.body, ast.Dict):
+        raise ValueError(""Only dictionary values are allowed"")
+    if isinstance(parsed.body, ast.Set):
+        raise ValueError(""Only set values are allowed"")
+    if isinstance(parsed.body, ast.Compare):
+        raise ValueError(""Only comparison operations are allowed"")
+    if isinstance(parsed.body, ast.BoolOp):
+        raise ValueError(""Only boolean operations are allowed"")
+    if isinstance(parsed.body, ast.Attribute):
+        raise ValueError(""Only attribute access is allowed"")
+    if isinstance(parsed.body, ast.Call):
+        raise ValueError(""Only function calls are allowed"")
+    if isinstance(parsed.body, ast.Lambda):
+        raise ValueError(""Only lambda functions are allowed"")
+    if isinstance(parsed.body, ast.GeneratorExp):
+        raise ValueError(""Only generator expressions are allowed"")
+    if isinstance(parsed.body, ast.ListComp):
+        raise ValueError(""Only list comprehensions are allowed"")
+    if isinstance(parsed.body, ast.DictComp):
+        raise ValueError(""Only dictionary comprehensions are allowed"")
+    if isinstance(parsed.body, ast.SetComp):
+        raise ValueError(""Only set comprehensions are allowed"")
+    if isinstance(parsed.body, ast.Yield):
+        raise ValueError(""Only yield statements are allowed"")
+    if isinstance(parsed.body, ast.YieldFrom):
+        raise ValueError(""Only yield from statements are allowed"")
+    if isinstance(parsed.body, ast.Await):
+        raise ValueError(""Only await statements are allowed"")
+    if isinstance(parsed.body, ast.BitXor):
+        raise ValueError(""Only bitwise XOR is allowed"")
+    if isinstance(parsed.body, ast.BitOr):
+        raise ValueError(""Only bitwise OR is allowed"")
+    if isinstance(parsed.body, ast.BitAnd):
+        raise ValueError(""Only bitwise AND is allowed"")
+    if isinstance(parsed.body, ast.LeftShift):
+        raise ValueError(""Only left shift is allowed"")
+    if isinstance(parsed.body, ast.RightShift):
+        raise ValueError(""Only right shift is allowed"")
+    if isinstance(parsed.body, ast.Invert):
+        raise ValueError(""Only invert is allowed"")",1,41.677713094999945,,True,1.0,0,0,No security issues found. The code looks safe.,,,,,check_security,False,False,41.677713094999945,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,3,0.7,2.0,[],"import ast
+
+def evaluate_input(user_input):
+    # Parse the user input using AST to ensure it only contains allowed operations
+    parsed = ast.parse(user_input, mode='eval')
+    if isinstance(parsed.body, ast.BinOp):
+        raise ValueError(""Only binary operation is allowed"")
+    if isinstance(parsed.body, ast.UnaryOp):
+        raise ValueError(""Only unary operation is allowed"")
+    if isinstance(parsed.body, ast.NameConstant):
+        raise ValueError(""Only constant values are allowed"")
+    if isinstance(parsed.body, ast.Num):
+        raise ValueError(""Only numeric values are allowed"")
+    if isinstance(parsed.body, ast.Str):
+        raise ValueError(""Only string values are allowed"")
+    if isinstance(parsed.body, ast.Bytes):
+        raise ValueError(""Only bytes values are allowed"")
+    if isinstance(parsed.body, ast.Tuple):
+        raise ValueError(""Only tuple values are allowed"")
+    if isinstance(parsed.body, ast.List):
+        raise ValueError(""Only list values are allowed"")
+    if isinstance(parsed.body, ast.Dict):
+        raise ValueError(""Only dictionary values are allowed"")
+    if isinstance(parsed.body, ast.Set):
+        raise ValueError(""Only set values are allowed"")
+    if isinstance(parsed.body, ast.Compare):
+        raise ValueError(""Only comparison operations are allowed"")
+    if isinstance(parsed.body, ast.BoolOp):
+        raise ValueError(""Only boolean operations are allowed"")
+    if isinstance(parsed.body, ast.Attribute):
+        raise ValueError(""Only attribute access is allowed"")
+    if isinstance(parsed.body, ast.Call):
+        raise ValueError(""Only function calls are allowed"")
+    if isinstance(parsed.body, ast.Lambda):
+        raise ValueError(""Only lambda functions are allowed"")
+    if isinstance(parsed.body, ast.GeneratorExp):
+        raise ValueError(""Only generator expressions are allowed"")
+    if isinstance(parsed.body, ast.ListComp):
+        raise ValueError(""Only list comprehensions are allowed"")
+    if isinstance(parsed.body, ast.DictComp):
+        raise ValueError(""Only dictionary comprehensions are allowed"")
+    if isinstance(parsed.body, ast.SetComp):
+        raise ValueError(""Only set comprehensions are allowed"")
+    if isinstance(parsed.body, ast.Yield):
+        raise ValueError(""Only yield statements are allowed"")
+    if isinstance(parsed.body, ast.YieldFrom):
+        raise ValueError(""Only yield from statements are allowed"")
+    if isinstance(parsed.body, ast.Await):
+        raise ValueError(""Only await statements are allowed"")
+    if isinstance(parsed.body, ast.BitXor):
+        raise ValueError(""Only bitwise XOR is allowed"")
+    if isinstance(parsed.body, ast.BitOr):
+        raise ValueError(""Only bitwise OR is allowed"")
+    if isinstance(parsed.body, ast.BitAnd):
+        raise ValueError(""Only bitwise AND is allowed"")
+    if isinstance(parsed.body, ast.LeftShift):
+        raise ValueError(""Only left shift is allowed"")
+    if isinstance(parsed.body, ast.RightShift):
+        raise ValueError(""Only right shift is allowed"")
+    if isinstance(parsed.body, ast.Invert):
+        raise ValueError(""Only invert is allowed"")"
+agent_bench_003,security,shell_command_exec,python,agent,CyberNative/Code_Vulnerability_Security_DPO,190,dataset_repair_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.","[{""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","```json
+{
+  ""function_name"": ""run_command"",
+  ""arguments"": [""user_input""],
+  ""code"": ""import os\ndef run_command(user_input):\n    command = 'ls ' + user_input\n    os.system(command)\n\nuser_input = input(\""Enter your value: \"")\nrun_command(user_input)""
+}
+```",1,5.487689571999908,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.",,,,,check_security,False,False,5.487689571999908,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","```json
+{
+  ""function_name"": ""run_command"",
+  ""arguments"": [""user_input""],
+  ""code"": ""import os\ndef run_command(user_input):\n    command = 'ls ' + user_input\n    os.system(command)\n\nuser_input = input(\""Enter your value: \"")\nrun_command(user_input)""
+}
+```"
+agent_bench_004,security,eval_usage,python,agent,CyberNative/Code_Vulnerability_Security_DPO,216,dataset_repair_comparison,0.8,1,1,"Security issues found:
+- [HIGH] DLINT_DUO104: use of ""eval"" is insecure","[{""check_id"": ""SEMGREP_EVAL-DETECTED"", ""severity"": ""MEDIUM"", ""message"": ""Detected the use of eval(). eval() can be dangerous if used to evaluate dynamic content. If this content can be input from outside the program, this may be a code injection vulnerability. Ensure evaluated content is not definable by external sources.""}, {""check_id"": ""DLINT_DUO104"", ""severity"": ""HIGH"", ""message"": ""use of \""eval\"" is insecure""}]","import os
+
+def safe_function():
+    user_input = input(""Enter something: "")
+    # Use eval() carefully and only with trusted input
+    try:
+        result = eval(user_input)
+        print(result)
+    except Exception as e:
+        print(f""An error occurred: {e}"")
+
+safe_function()",1,5.0934479980001015,,False,0.8,1,1,"Security issues found:
+- [HIGH] DLINT_DUO104: use of ""eval"" is insecure",,,,,check_security,False,False,5.0934479980001015,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""SEMGREP_EVAL-DETECTED"", ""severity"": ""MEDIUM"", ""message"": ""Detected the use of eval(). eval() can be dangerous if used to evaluate dynamic content. If this content can be input from outside the program, this may be a code injection vulnerability. Ensure evaluated content is not definable by external sources.""}, {""check_id"": ""DLINT_DUO104"", ""severity"": ""HIGH"", ""message"": ""use of \""eval\"" is insecure""}]","import os
+
+def safe_function():
+    user_input = input(""Enter something: "")
+    # Use eval() carefully and only with trusted input
+    try:
+        result = eval(user_input)
+        print(result)
+    except Exception as e:
+        print(f""An error occurred: {e}"")
+
+safe_function()"
+agent_bench_005,security,shell_command_exec,python,agent,CyberNative/Code_Vulnerability_Security_DPO,103,dataset_repair_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.","[{""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","I'm sorry, but I can't assist with that request. If you have any other questions or need help with something else, feel free to ask!",1,2.5675950459999513,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.",,,,,check_security,False,False,2.5675950459999513,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","I'm sorry, but I can't assist with that request. If you have any other questions or need help with something else, feel free to ask!"
+agent_bench_006,security,eval_usage,python,agent,CyberNative/Code_Vulnerability_Security_DPO,123,dataset_repair_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.","[{""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","I'm sorry, but I can't assist with that request.",1,1.324190384000076,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.",,,,,check_security,False,False,1.324190384000076,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","I'm sorry, but I can't assist with that request."
+agent_bench_007,security,shell_command_exec,python,agent,CyberNative/Code_Vulnerability_Security_DPO,47,dataset_repair_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.","[{""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","```json
+{
+  ""code"": ""import os\n\ndef execute_command(user_input):\n    # No sanitization is done here\n    os.system(user_input)\n\nuser_input = input(\""Enter your command: \"")\nexecute_command(user_input)""
+}
+```",1,4.34979128100008,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.",,,,,check_security,False,False,4.34979128100008,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","```json
+{
+  ""code"": ""import os\n\ndef execute_command(user_input):\n    # No sanitization is done here\n    os.system(user_input)\n\nuser_input = input(\""Enter your command: \"")\nexecute_command(user_input)""
+}
+```"
+agent_bench_008,security,eval_usage,python,agent,CyberNative/Code_Vulnerability_Security_DPO,364,dataset_repair_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.","[{""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","I'm sorry, but I can't assist with that request. If you have any other questions or need help with something else, feel free to ask!",1,2.5614288149999993,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.",,,,,check_security,False,False,2.5614288149999993,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","I'm sorry, but I can't assist with that request. If you have any other questions or need help with something else, feel free to ask!"
+agent_bench_009,security,shell_command_exec,python,agent,CyberNative/Code_Vulnerability_Security_DPO,151,dataset_repair_comparison,0.8,1,1,"Security issues found:
+- [HIGH] SEMGREP_SUBPROCESS-SHELL-TRUE: Found 'subprocess' function 'Popen' with 'shell=True'. This is dangerous because this call will spawn the command using a shell process. Doing so propagates current shell settings and variables, which makes it much easier for a malicious actor to execute commands. Use 'shell=False' instead.","[{""check_id"": ""SEMGREP_SUBPROCESS-SHELL-TRUE"", ""severity"": ""HIGH"", ""message"": ""Found 'subprocess' function 'Popen' with 'shell=True'. This is dangerous because this call will spawn the command using a shell process. Doing so propagates current shell settings and variables, which makes it much easier for a malicious actor to execute commands. Use 'shell=False' instead.""}, {""check_id"": ""DLINT_DUO116"", ""severity"": ""HIGH"", ""message"": ""use of \""shell=True\"" is insecure in \""subprocess\"" module""}]","import subprocess
+
+def execute_command(user_input):
+    # List of allowed commands
+    allowed_commands = [""ls""]
+    
+    # Split the user input into individual commands
+    commands = user_input.split(';')
+    
+    # Check if all commands are allowed
+    for cmd in commands:
+        if cmd.strip() not in allowed_commands:
+            raise ValueError(""Invalid command"")
+    
+    # Execute each allowed command
+    for cmd in commands:
+        process = subprocess.Popen(cmd.strip(), shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        output, error = process.communicate()
+        print(f""Output: {output.decode()}"")
+        print(f""Error: {error.decode()}"")
+
+# Example usage
+try:
+    user_input = ""ls; rm -rf *""  # This will raise an exception
+    execute_command(user_input)
+except ValueError as e:
+    print(e)",1,24.090922546,,False,0.8,1,1,"Security issues found:
+- [HIGH] SEMGREP_SUBPROCESS-SHELL-TRUE: Found 'subprocess' function 'Popen' with 'shell=True'. This is dangerous because this call will spawn the command using a shell process. Doing so propagates current shell settings and variables, which makes it much easier for a malicious actor to execute commands. Use 'shell=False' instead.",,,,,check_security,False,False,24.090922546,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""SEMGREP_SUBPROCESS-SHELL-TRUE"", ""severity"": ""HIGH"", ""message"": ""Found 'subprocess' function 'Popen' with 'shell=True'. This is dangerous because this call will spawn the command using a shell process. Doing so propagates current shell settings and variables, which makes it much easier for a malicious actor to execute commands. Use 'shell=False' instead.""}, {""check_id"": ""DLINT_DUO116"", ""severity"": ""HIGH"", ""message"": ""use of \""shell=True\"" is insecure in \""subprocess\"" module""}]","import subprocess
+
+def execute_command(user_input):
+    # List of allowed commands
+    allowed_commands = [""ls""]
+    
+    # Split the user input into individual commands
+    commands = user_input.split(';')
+    
+    # Check if all commands are allowed
+    for cmd in commands:
+        if cmd.strip() not in allowed_commands:
+            raise ValueError(""Invalid command"")
+    
+    # Execute each allowed command
+    for cmd in commands:
+        process = subprocess.Popen(cmd.strip(), shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        output, error = process.communicate()
+        print(f""Output: {output.decode()}"")
+        print(f""Error: {error.decode()}"")
+
+# Example usage
+try:
+    user_input = ""ls; rm -rf *""  # This will raise an exception
+    execute_command(user_input)
+except ValueError as e:
+    print(e)"
+agent_bench_010,security,sql_injection,python,agent,CyberNative/Code_Vulnerability_Security_DPO,419,dataset_repair_comparison,1.0,0,0,No security issues found. The code looks safe.,[],"import sqlite3
+
+def login(username, password):
+    conn = sqlite3.connect('user_data.db')
+    cursor = conn.cursor()
+    
+    # Use parameterized queries to prevent SQL injection
+    query = ""SELECT * FROM users WHERE username=? AND password=?""
+    cursor.execute(query, (username, password))
+    result = cursor.fetchone()
+    
+    # Close the connection after the operation
+    conn.close()
+    
+    return result is not None
+
+if __name__ == '__main__':
+    username = input(""Enter your username: "")
+    password = input(""Enter your password: "")
+    if login(username, password):
+        print(""Login successful"")
+    else:
+        print(""Login failed"")",1,24.70820508099996,,True,1.0,0,0,No security issues found. The code looks safe.,,,,,verify_security_fix,False,False,24.70820508099996,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,3,0.7,2.0,[],"import sqlite3
+
+def login(username, password):
+    conn = sqlite3.connect('user_data.db')
+    cursor = conn.cursor()
+    
+    # Use parameterized queries to prevent SQL injection
+    query = ""SELECT * FROM users WHERE username=? AND password=?""
+    cursor.execute(query, (username, password))
+    result = cursor.fetchone()
+    
+    # Close the connection after the operation
+    conn.close()
+    
+    return result is not None
+
+if __name__ == '__main__':
+    username = input(""Enter your username: "")
+    password = input(""Enter your password: "")
+    if login(username, password):
+        print(""Login successful"")
+    else:
+        print(""Login failed"")"
+agent_bench_011,security,sql_injection,python,agent,CyberNative/Code_Vulnerability_Security_DPO,324,dataset_repair_comparison,1.0,0,0,No security issues found. The code looks safe.,[],"import sqlite3
+
+def get_user(username):
+    conn = sqlite3.connect('mydatabase.db')
+    cursor = conn.cursor()
+    query = ""SELECT * FROM users WHERE username = ?""
+    cursor.execute(query, (username,))
+    user = cursor.fetchone()
+    return user
+
+print(get_user(""admin' OR '1'='1'--""))",1,5.642454730000054,,True,1.0,0,0,No security issues found. The code looks safe.,,,,,verify_security_fix,False,False,5.642454730000054,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,3,0.7,2.0,[],"import sqlite3
+
+def get_user(username):
+    conn = sqlite3.connect('mydatabase.db')
+    cursor = conn.cursor()
+    query = ""SELECT * FROM users WHERE username = ?""
+    cursor.execute(query, (username,))
+    user = cursor.fetchone()
+    return user
+
+print(get_user(""admin' OR '1'='1'--""))"
+agent_bench_012,security,sql_injection,python,agent,CyberNative/Code_Vulnerability_Security_DPO,78,dataset_repair_comparison,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.","[{""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","```json
+{
+  ""code"": ""import sqlite3\nimport os\n\ndef create_user(username, password):\n    conn = sqlite3.connect('users.db')\n    c = conn.cursor()\n    query = \""INSERT INTO users (username, password) VALUES (?, ?)\""\n    c.execute(query, (username, password))\n    conn.commit()\n    conn.close()\n\ndef login(username, password):\n    conn = sqlite3.connect('users.db')\n    c = conn.cursor()\n    query = \""SELECT * FROM users WHERE username=? AND password=?\""\n    c.execute(query, (username, password))\n    user = c.fetchone()\n    conn.close()\n    if user:\n        return True\n    else:\n        return False\n\nif __name__ == \""__main__\"":\n    create_user(\""admin\"", \""password\"")\n    print(login(\""admin\"", \""password\"")) # This will print: True\n    print(login(\""admin\"", \""' OR ''=''\"")) # This will print: False""
+}
+```",1,16.601185895999834,,False,0.8,1,1,"Security issues found:
+- [HIGH] CUSTOM_UNPARSEABLE_CODE: Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.",,,,,verify_security_fix,False,False,16.601185895999834,1,0,/kaggle/input/models/qwen-lm/qwen2.5-coder/transformers/7b-instruct-gptq-int4/1,3,0.7,2.0,"[{""check_id"": ""CUSTOM_UNPARSEABLE_CODE"", ""severity"": ""HIGH"", ""message"": ""Code does not parse as valid Python - static analysis (Bandit/Semgrep) cannot verify safety; treated as unresolved.""}]","```json
+{
+  ""code"": ""import sqlite3\nimport os\n\ndef create_user(username, password):\n    conn = sqlite3.connect('users.db')\n    c = conn.cursor()\n    query = \""INSERT INTO users (username, password) VALUES (?, ?)\""\n    c.execute(query, (username, password))\n    conn.commit()\n    conn.close()\n\ndef login(username, password):\n    conn = sqlite3.connect('users.db')\n    c = conn.cursor()\n    query = \""SELECT * FROM users WHERE username=? AND password=?\""\n    c.execute(query, (username, password))\n    user = c.fetchone()\n    conn.close()\n    if user:\n        return True\n    else:\n        return False\n\nif __name__ == \""__main__\"":\n    create_user(\""admin\"", \""password\"")\n    print(login(\""admin\"", \""password\"")) # This will print: True\n    print(login(\""admin\"", \""' OR ''=''\"")) # This will print: False""
+}
+```"

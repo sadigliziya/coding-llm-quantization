@@ -1,20 +1,13 @@
 """
-One-off fix-up script: regenerates ONLY results_security_agent_cpp.csv (and,
-if the iterative-side fix-up already ran, agent_dataset_repair_comparison_cpp_plot.png),
-without re-running the rest of run_agent_experiment.py.
+One-off script to regenerate results_security_agent_cpp.csv (and the
+comparison plot if the iterative fix-up already ran), without re-running
+the full run_agent_experiment.py.
 
-Why this exists: a prior run_agent_experiment.py run predates the
-AGENT_CHECK_SUPPORTED_CATEGORIES_CPP fix (security/improvement_tickets_phase20.md's
-I13) - the CyberNative C++ split has 0 rows labelled shell_command_exec/
-shell_true, so that run's C++ track always selected 0 samples and wrote an
-empty (header-less) CSV, which then crashed the plot section on read-back
-(also fixed - see _read_results_csv() in run_agent_experiment.py). Delete
-this script once you've confirmed both C++ files (this one, and
-iterative/fix_cpp_dataset_repair.py's) are regenerated with real data - it's
-not part of the regular pipeline.
+Background: an old run predates the AGENT_CHECK_SUPPORTED_CATEGORIES_CPP fix
+(I13) — the C++ split had 0 matching rows, wrote an empty CSV, then crashed
+the plot step. Delete this script once both C++ files are regenerated.
 
-Start the server WITH --tools check_security verify_security_fix (same as
-run_agent_experiment.py), then:
+Start the server with --tools check_security verify_security_fix, then:
 
     python security_eval/agent/fix_cpp_dataset_repair.py
 """
@@ -30,9 +23,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from security_eval.paths import scoped_dir  # noqa: E402
 
-# scoped_dir() nests these under $SECURITY_RUN_TAG if set, matching
-# run_agent_experiment.py, so a fix-up run lands in - and reads from - the
-# same model's folder.
+# Nested under $SECURITY_RUN_TAG if set, so fix-up results land in the same folder as the original run.
 RESULTS_DIR = scoped_dir(THIS_DIR / "results")
 PLOTS_DIR = scoped_dir(THIS_DIR / "plots")
 ITERATIVE_RESULTS_DIR = scoped_dir(THIS_DIR.parent / "iterative" / "results")
@@ -82,8 +73,7 @@ def main() -> None:
         return
     print(f"final_pass={agent_cpp_df['final_passed'].mean():.0%}  n={len(agent_cpp_df)}")
 
-    # Bonus: draw the C++ comparison plot too, if the iterative side's
-    # fix-up already produced a non-empty results_security_dataset_repair_cpp.csv.
+    # Draw the C++ comparison plot if the iterative fix-up already ran
     iterative_repair_cpp_path = ITERATIVE_RESULTS_DIR / "results_security_dataset_repair_cpp.csv"
     if iterative_repair_cpp_path.exists():
         iterative_repair_cpp_df = _read_results_csv(iterative_repair_cpp_path)

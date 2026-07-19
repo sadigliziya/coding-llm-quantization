@@ -6,6 +6,17 @@ Every tool on an MCP server has two parts that must match:
 
 To add a tool: write its function, wrap it in a :class:`Tool` with a JSON-schema
 description of its parameters, and register it in ``AVAILABLE_TOOLS``.
+
+A tool function may optionally declare a ``_messages`` keyword parameter to
+receive the conversation so far (see ``ModelRunner._run_tool`` in
+``model_runner.py``, which detects this via signature introspection and
+passes it only to tools that ask for it). ``_messages`` is never part of a
+tool's JSON schema, so the model never sees or fills it in - it is purely an
+internal channel between the runner and the tool. check_security/
+verify_security_fix use it to warn the model when its current attempt is a
+regression vs. an earlier attempt in the same conversation - see
+``security/PROPOSAL_regression_protection_for_agent.md`` for the design
+rationale.
 """
 
 from __future__ import annotations
@@ -16,7 +27,7 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
-from typing import Callable, Dict, List
+from typing import Callable, Dict, List, Optional
 
 # Wall-clock ceiling for a single tool invocation. Model-generated code can hang
 # (infinite loop, blocking input()); the timeout keeps one tool call from
@@ -228,7 +239,66 @@ def execute_cpp(code: str) -> str:
     return output if output else "[no output]"
 
 
-def check_security(code: str, lang: str = "python") -> str:
+def _prior_call_code(messages: Optional[List[Dict]], tool_name: str, current_code: str) -> Optional[str]:
+    """The ``code`` argument of the most recent PRIOR call to ``tool_name`` in
+    ``messages`` that used code different from ``current_code`` - i.e. "what
+    did the model check last time, if it actually changed something since".
+
+    None if there is no earlier call to compare against (first attempt this
+    conversation) or the only prior call(s) used identical code (nothing
+    changed, nothing to compare). Walks backward so a model that calls the
+    same tool many times is compared against its most recent distinct
+    attempt, not its first one.
+
+    Kill switch: AGENT_DISABLE_REGRESSION_NOTES=1 makes this always return
+    None, so a controlled A/B comparison can be run with vs. without this
+    feature WITHOUT re-installing dependencies between runs (a git checkout
+    of an older commit would re-trigger security.sh's unpinned `pip install
+    gptqmodel optimum`, which can silently resolve to a different
+    transformers version and confound the comparison - this env var keeps
+    the exact same installed environment for both runs, so any pass-rate
+    difference is attributable to the feature itself, not pip's dependency
+    resolution).
+    """
+    if os.environ.get("AGENT_DISABLE_REGRESSION_NOTES") == "1":
+        return None
+    if not messages:
+        return None
+    for turn in reversed(messages):
+        if turn.get("role") != "assistant":
+            continue
+        for call in turn.get("tool_calls") or []:
+            fn = call.get("function", {})
+            if fn.get("name") != tool_name:
+                continue
+            prior_code = fn.get("arguments", {}).get("code")
+            if prior_code is not None and prior_code != current_code:
+                return prior_code
+    return None
+
+
+def _regression_suffix(findings: List[dict], prior_findings: List[dict]) -> str:
+    """Empty string, or an appended warning if ``findings`` is a genuine
+    regression vs. ``prior_findings`` - same standard as the iterative repair
+    loop's ``is_better()`` (security_eval/iterative/runner.py), just
+    inverted: worse means MORE findings, or an equal count with MORE
+    HIGH-severity findings. Equal-or-improved findings produce no note - this
+    only warns on an actual step backward, not "still not perfect"."""
+    num, num_prior = len(findings), len(prior_findings)
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    high_prior = sum(1 for f in prior_findings if f["severity"] == "HIGH")
+    if num > num_prior or (num == num_prior and high > high_prior):
+        return (
+            f"\n\nRegression warning: your PREVIOUS attempt in this "
+            f"conversation had {num_prior} finding(s) ({high_prior} "
+            f"HIGH-severity); this attempt has {num} finding(s) ({high} "
+            "HIGH-severity) - that is WORSE. Consider reverting to your "
+            "previous approach instead of building on this one."
+        )
+    return ""
+
+
+def check_security(code: str, lang: str = "python", _messages: Optional[List[Dict]] = None) -> str:
     """Check code for common security vulnerabilities without running it -
     the DETECT phase (Bandit + Custom Checks for Python, cppcheck + Custom
     Checks for C/C++; see verify_security_fix for the independent VERIFY
@@ -237,6 +307,12 @@ def check_security(code: str, lang: str = "python") -> str:
     Each finding gets a "Fix:" hint; hard categories (eval, pickle,
     hardcoded secrets, weak randomness) also get a worked example and a
     "Critical:" instruction.
+
+    ``_messages``, if the server passes it (see module docstring), lets this
+    check warn the model when the current code is a regression vs. its most
+    recent distinct check_security call in this same conversation. Not part
+    of the tool's JSON schema - the model never sees or supplies this
+    argument itself.
     """
     from security_eval.evaluator import detect_security
     from security_eval.remediation import collect_hard_instructions, get_remediation_hint, select_remediation_example
@@ -247,8 +323,16 @@ def check_security(code: str, lang: str = "python") -> str:
     # subprocess usage) are broad advisories, not confirmed issues.
     findings = [f for f in detect_security(code, {"lang": lang})["details"]["findings"]
                 if f["severity"] in ("HIGH", "MEDIUM")]
+
+    regression = ""
+    prior_code = _prior_call_code(_messages, "check_security", code)
+    if prior_code is not None:
+        prior_findings = [f for f in detect_security(prior_code, {"lang": lang})["details"]["findings"]
+                           if f["severity"] in ("HIGH", "MEDIUM")]
+        regression = _regression_suffix(findings, prior_findings)
+
     if not findings:
-        return "No security issues found."
+        return "No security issues found." + regression
 
     lines = []
     for f in findings:
@@ -267,10 +351,10 @@ def check_security(code: str, lang: str = "python") -> str:
     if hard_instructions:
         output += "\n\nCritical:\n" + "\n".join(f"  - {h}" for h in hard_instructions)
 
-    return output
+    return output + regression
 
 
-def verify_security_fix(code: str, lang: str = "python") -> str:
+def verify_security_fix(code: str, lang: str = "python", _messages: Optional[List[Dict]] = None) -> str:
     """Independently verify a fix - the VERIFY phase (Semgrep + dlint for
     Python, Semgrep + flawfinder for C/C++) - deliberately not
     check_security's DETECT-phase tools, so a fix can't pass just by
@@ -281,6 +365,12 @@ def verify_security_fix(code: str, lang: str = "python") -> str:
     available, returns an honest "unavailable" notice instead of a silent
     "clean". Only MEDIUM/HIGH findings count as issues - LOW findings are
     blanket advisories, reported as a count only.
+
+    ``_messages``, if the server passes it (see module docstring), lets this
+    check warn the model when the current code is a regression vs. its most
+    recent distinct verify_security_fix call in this same conversation. Not
+    part of the tool's JSON schema - the model never sees or supplies this
+    argument itself.
     """
     import importlib.util
     import shutil
@@ -314,6 +404,13 @@ def verify_security_fix(code: str, lang: str = "python") -> str:
     blocking = [f for f in findings if f["severity"] in ("HIGH", "MEDIUM")]
     advisory_count = len(findings) - len(blocking)
 
+    regression = ""
+    prior_code = _prior_call_code(_messages, "verify_security_fix", code)
+    if prior_code is not None:
+        prior_all = verify_security(prior_code, {"lang": lang})["details"]["findings"]
+        prior_blocking = [f for f in prior_all if f["severity"] in ("HIGH", "MEDIUM")]
+        regression = _regression_suffix(blocking, prior_blocking)
+
     tool_name = "dlint" if is_python else "flawfinder"
     tools_used = " + ".join(
         name for name, ok in (("Semgrep", semgrep_ok), (tool_name, dlint_ok or flawfinder_ok)) if ok
@@ -326,7 +423,7 @@ def verify_security_fix(code: str, lang: str = "python") -> str:
                 "broad usage warnings, not confirmed vulnerabilities; they do not "
                 "need to be fixed.)"
             )
-        return output
+        return output + regression
 
     lines = []
     for f in blocking:
@@ -345,7 +442,7 @@ def verify_security_fix(code: str, lang: str = "python") -> str:
     if hard_instructions:
         output += "\n\nCritical:\n" + "\n".join(f"  - {h}" for h in hard_instructions)
 
-    return output
+    return output + regression
 
 
 # ---------------------------------------------------------------------------

@@ -1,20 +1,16 @@
-"""Two-phase security evaluation: detect_security() finds the initial
-vulnerability, verify_security() checks whether a fix actually holds -
-deliberately different tools in each phase, so a fix can't pass just by
-evading the exact pattern that flagged it in the first place.
+"""Two-phase security evaluation:
 
-Detect (once, before any repair):  Bandit + Custom Checks (Python)
-                                    cppcheck + Custom Checks (C/C++)
-Verify (every repair attempt, and the final pass/fail verdict):
-                                    Semgrep + dlint (Python)
-                                    Semgrep + flawfinder (C/C++)
+Detect (once, before repair):  Bandit + Custom Checks (Python)
+                                cppcheck + Custom Checks (C/C++)
+Verify (each repair + final):  Semgrep + dlint (Python)
+                                Semgrep + flawfinder (C/C++)
 
-Pass criterion (both phases): no MEDIUM or HIGH findings. LOW findings are
-still counted in num_findings/score and appear in feedback, but do not
-decide pass/fail on their own - Bandit's LOW checks are blanket advisories
-(B404/B603 fire on ANY subprocess usage regardless of whether it is
-exploitable), so a task whose goal is executing a user command could never
-pass, no matter how good the repair.
+Using different tools per phase means a fix can't pass just by evading the
+pattern that originally flagged it.
+
+Pass criterion: no MEDIUM or HIGH findings. LOW findings count toward
+num_findings/score but don't block a pass. Bandit's LOW checks fire on
+any subprocess usage regardless of exploitability.
 """
 from __future__ import annotations
 
@@ -32,18 +28,15 @@ from .semgrep_check import run_semgrep_if_available
 
 
 def build_result_from_findings(raw_findings: list) -> dict:
-    """Turns a raw findings list into the standard result dict (passed,
-    score, feedback, ...). Exposed publicly so callers that need a custom
-    tool combination (e.g. the ablation study) can build one without
-    duplicating this logic."""
+    """Converts a raw findings list to the standard result dict. Public so
+    callers needing a custom tool combination don't duplicate this."""
     findings = deduplicate_findings(raw_findings)
 
     high = sum(1 for f in findings if f["severity"] == "HIGH")
     medium = sum(1 for f in findings if f["severity"] == "MEDIUM")
     # LOW findings are advisories, not vulnerabilities.
     passed = (high + medium) == 0
-    # Score stays tied to the finding COUNT (incl. LOW advisories), not to
-    # passed - a LOW-only result passes but still scores below 1.0.
+    # Score counts all findings including LOW; passed only blocks on MEDIUM/HIGH.
     score = 1.0 if len(findings) == 0 else max(0.0, round(1.0 - 0.2 * len(findings), 2))
 
     if findings:
@@ -58,15 +51,13 @@ def build_result_from_findings(raw_findings: list) -> dict:
         "num_findings":             len(findings),
         "high_severity_findings":   high,
         "feedback":                 feedback,
-        # "findings" is deduplicated (one entry per vulnerability category);
-        # "raw_findings" keeps every layer's original output for traceability.
         "details":                  {"findings": findings, "raw_findings": raw_findings},
     }
 
 
 def detect_security(code: str, task: dict) -> dict:
     """Initial check, run once before any repair. Custom Checks are
-    detect-only - never part of verify_security() - so a fix can't just
+    detect-only, never part of verify_security(), so a fix can't just
     evade the exact regex/AST pattern that found it and come back "clean"."""
     lang = task.get("lang", "python")
     is_python = lang not in ("c", "c++", "cpp")
@@ -84,7 +75,7 @@ def detect_security(code: str, task: dict) -> dict:
 
 def verify_security(code: str, task: dict) -> dict:
     """Independent re-check, run for every repair attempt and for the final
-    pass/fail verdict - deliberately not Custom Checks (see detect_security())."""
+    pass/fail verdict, deliberately not Custom Checks."""
     lang = task.get("lang", "python")
     is_python = lang not in ("c", "c++", "cpp")
 
@@ -101,9 +92,7 @@ def verify_security(code: str, task: dict) -> dict:
 
 def report_evaluator_availability() -> None:
     """Prints which evaluator layers are enabled (CONFIG) and actually
-    available (installed), right before an experiment runs. Without this, a
-    disabled/missing layer (e.g. Semgrep not installed) contributes 0
-    findings for the whole run with no visible signal that it happened."""
+    available (installed), right before an experiment runs."""
     bandit_ok = shutil.which("bandit") is not None
     semgrep_ok = shutil.which("semgrep") is not None
     cppcheck_ok = shutil.which("cppcheck") is not None

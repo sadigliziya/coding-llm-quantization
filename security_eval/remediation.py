@@ -47,13 +47,8 @@ BANDIT_SEMGREP_HINTS = {
 }
 
 
-# eval, pickle, hardcoded secrets and weak randomness were never
-# successfully repaired in observed runs, even though REMEDIATION_HINTS
-# already states the correct fix in words. Small models follow a concrete
-# before/after example far more reliably than an abstract instruction - so
-# each of these stubborn categories gets one short worked example.
-# shell/os.system are included too, so the agent tools (check_security)
-# have the same example available that this repair loop already does.
+# Small models follow concrete before/after examples far more reliably than
+# abstract instructions for these stubborn categories.
 REMEDIATION_EXAMPLES = {
     "CUSTOM_EVAL": (
         "Before (unsafe):\n"
@@ -140,9 +135,8 @@ def select_remediation_example(findings: list) -> str:
     return REMEDIATION_EXAMPLES[best["check_id"]]
 
 
-# eval, pickle, SQL injection and open-redirect kept failing even with the
-# worked example above - a second, sharper instruction line for exactly
-# these categories, on top of (not instead of) the existing hint/example.
+# Small models follow concrete before/after examples far more reliably than
+# abstract instructions for these stubborn categories.
 CATEGORY_HARD_INSTRUCTIONS = {
     "CUSTOM_EVAL":         "Do not use eval() anywhere in your answer, including in comments or alternative examples.",
     "CUSTOM_PICKLE_LOAD":  "Remove the pickle import entirely; do not call pickle.load or pickle.loads anywhere in your answer.",
@@ -207,15 +201,12 @@ def build_repair_request(task: dict, code: str, security_result: dict, previous_
         how_to_fix_section = "\n\nHow to fix:\n" + "\n".join(how_to_fix_lines)
 
     # One worked before/after example for the most severe finding that has
-    # one (eval/pickle/hardcoded-secret/weak-random) - abstract hints alone
-    # have never been enough for this model to fix these categories.
+    # one (eval/pickle/hardcoded-secret/weak-random)
     example = select_remediation_example(findings)
     example_section = f"\n\nExample fix:\n{example}" if example else ""
 
-    # Without this, every repair attempt on the same base code sees an
-    # identical prompt and only differs by sampling noise. Telling the model its
-    # last attempt on this exact code still failed nudges it toward trying
-    # something different on the next attempt instead of likely repeating itself.
+    # Telling the model its last attempt failed nudges it toward trying something different
+    # instead of repeating itself.
     retry_section = (
         f"\n\nNote: a previous attempt at fixing this exact code still had this "
         f"problem:\n{previous_attempt_feedback}\nTry a different approach this time."
@@ -251,9 +242,7 @@ def build_repair_request(task: dict, code: str, security_result: dict, previous_
         f"{retry_section}\n\n"
         f"Fix the code to remove all security issues while preserving the intended functionality. "
         # Observed failure mode: the model appends a "safe" variant next to the
-        # unsafe original (e.g. a new json.load() call added beside the old,
-        # still-present pickle.load() line) instead of replacing it, so the
-        # vulnerability survives untouched. Demand an in-place rewrite instead.
+        # unsafe original
         f"Rewrite the existing function(s) in place. Do not add new functions, examples, "
         f"or alternative versions - replace the unsafe line(s) directly. "
         # Wording must match the task's language - a C++ repair task still
