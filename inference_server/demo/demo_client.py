@@ -1,33 +1,27 @@
 """Minimal demo client for the inference server.
 
-Waits for the model to finish loading (polling /health), sends one prompt to
-/generate, then prints the assistant's reply and the performance metrics.
-
-Run the server first (see this folder's README.md), then:
+Waits for the model to load (polling /health), sends one prompt, prints the
+reply and the perf metrics. Start the server first (see README.md), then:
 
     python inference_server/demo/demo_client.py
 """
 
-from __future__ import annotations
-
 import time
-
 import requests
 
-BASE_URL = "http://127.0.0.1:8000"
+BASE_URL = 'http://127.0.0.1:8000'
 
 
 def wait_until_ready(timeout_s: float = 300.0) -> None:
-    """Poll /health until the model reports 'ready' (loading happens lazily
-    in a background thread at server startup)."""
+    """Poll /health until the model reports 'ready' (it loads lazily in a
+    background thread at startup)."""
     print("Waiting for the model to load", end="", flush=True)
-    deadline = time.time() + timeout_s
-    while time.time() < deadline:
+    deadLine = time.time() + timeout_s
+    while time.time() < deadLine:
         try:
             health = requests.get(f"{BASE_URL}/health", timeout=5).json()
         except requests.RequestException:
-            # Server not accepting connections yet.
-            health = {"status": "starting"}
+            health = {"status": "starting"}  # server not up yet
         if health.get("status") == "ready":
             print(f"\nModel ready: {health.get('model_id')}")
             return
@@ -51,9 +45,9 @@ def main() -> None:
     response = requests.post(f"{BASE_URL}/generate", json=request, timeout=120)
     response.raise_for_status()
     result = response.json()
+    # print(result)  # full response, handy when debugging
 
-    # The response echoes the whole chat-format conversation; the assistant's
-    # reply is the last turn.
+    # Whole conversation is echoed back; the reply is the last turn.
     reply = result["conversation"][-1]["content"]
     perf = result["performance"]
 

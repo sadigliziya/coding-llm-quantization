@@ -1,10 +1,8 @@
 """HTTP layer: FastAPI app with /health and /generate.
 
-Responsibilities kept here:
-  * load the model once, in the background, at startup;
-  * validate requests (declaratively via Pydantic) and map failures to clear
-    status codes (400 / 503 / 500);
-  * never crash on a single bad request — the server stays up for the next call.
+Loads the model once in the background at startup, validates requests via
+Pydantic, and maps failures to 400/503/500. A bad request never takes the
+server down.
 """
 
 from __future__ import annotations
@@ -36,18 +34,6 @@ def create_app(config: ModelConfig, dumper: RunDumper | None = None) -> FastAPI:
     """
 
     runner = ModelRunner(config)
-
-    # One model on one GPU: generation is serialized so concurrent callers
-    # (e.g. the accuracy and security evaluators hitting the same server) never
-    # contend for the device. Contention would inflate the measured latency and
-    # risk OOM — both fatal for a study whose output *is* the timing. Callers
-    # queue on this lock and run one at a time. Assumes a single uvicorn worker
-    # (one event loop); running multiple workers would need a cross-process
-    # mechanism instead.
-    #
-    # The lock is created lazily on first use so it binds to the running event
-    # loop, not whatever loop happened to exist when create_app was called
-    # (which raises "attached to a different loop" on Python < 3.10).
     generation_lock: asyncio.Lock | None = None
 
     def get_generation_lock() -> asyncio.Lock:
@@ -58,10 +44,8 @@ def create_app(config: ModelConfig, dumper: RunDumper | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        # Load the model in a background thread so the server accepts
-        # connections immediately and /health can report "loading" until the
-        # model is ready. The orchestrator polls /health to know when to start
-        # sending requests.
+        # Load in a background thread so we accept connections right away and
+        # /health can report "loading" until the model is ready.
         def _load() -> None:
             try:
                 runner.load()
@@ -74,11 +58,8 @@ def create_app(config: ModelConfig, dumper: RunDumper | None = None) -> FastAPI:
 
     app = FastAPI(title="Inference Server", lifespan=lifespan)
 
-    # ------------------------------------------------------------------
-    # Error handling: turn validation failures into 400s with a clear,
-    # machine-readable body and no stack traces. Every rejection is logged
-    # server-side so failures during an unattended sweep are diagnosable.
-    # ------------------------------------------------------------------
+    # Validation failures -> 400 with a clean body, no stack traces. Log every
+    # rejection so an unattended sweep stays diagnosable.
     @app.exception_handler(RequestValidationError)
     async def _validation_handler(request: Request, exc: RequestValidationError):
         detail = _format_validation_error(exc)
@@ -90,13 +71,11 @@ def create_app(config: ModelConfig, dumper: RunDumper | None = None) -> FastAPI:
 
     @app.get("/health")
     async def health():
-        """Report readiness. The orchestrator polls this before sending work.
+        """Readiness probe; the orchestrator polls this before sending work.
 
-        max_tool_iterations lets a client verify its own repair/tool-call
-        budget actually matches what this server was started with - without
-        it, security_eval/agent/run_agent_experiment.py's --max-tool-iterations
-        CLI flag could silently drift from CONFIG["max_repair_attempts"]
-        (see security/improvement_tickets_phase20.md's I12)."""
+        We echo max_tool_iterations so a client can check its own repair budget
+        matches what the server was launched with (drift bug, tickets I12).
+        """
         return {
             "status": "ready" if runner.is_ready else "loading",
             "model_loaded": runner.is_ready,
@@ -115,12 +94,9 @@ def create_app(config: ModelConfig, dumper: RunDumper | None = None) -> FastAPI:
             )
 
         try:
-            # Serialize generation: acquire the lock before starting so only one
-            # request touches the model at a time. Queue-wait happens here,
+            # One request reaches the model at a time. The queue-wait sits here,
             # outside runner.generate's timer, so it doesn't skew the metrics.
-            # Generation itself is blocking (CPU/GPU bound), so it runs off the
-            # event loop to keep /health responsive. The runner owns the
-            # conversation (and, later, any agent loop that grows it).
+            # generate() is blocking (CPU/GPU), so push it off the event loop.
             async with get_generation_lock():
                 conversation, performance = await run_in_threadpool(
                     runner.generate,
@@ -129,8 +105,7 @@ def create_app(config: ModelConfig, dumper: RunDumper | None = None) -> FastAPI:
                     req.system_prompt,
                 )
         except Exception:
-            # Genuine server-side failure (e.g. CUDA OOM). Log full detail
-            # server-side, return a generic 500, and stay alive.
+            # Real server-side failure (e.g. CUDA OOM): log it, return a 500, stay up.
             logger.exception("Generation failed")
             return JSONResponse(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -143,9 +118,8 @@ def create_app(config: ModelConfig, dumper: RunDumper | None = None) -> FastAPI:
             performance=Performance(**performance),
         )
 
-        # Persist the exchange for offline analysis. Best-effort: RunDumper.record
-        # never raises, so a dump failure can't fail a request whose generation
-        # already succeeded.
+        # Best-effort persistence; record() never raises so a dump failure
+        # can't sink an already-successful request.
         if dumper is not None:
             dumper.record(
                 request={
@@ -164,13 +138,11 @@ def create_app(config: ModelConfig, dumper: RunDumper | None = None) -> FastAPI:
 
 
 def _format_validation_error(exc: RequestValidationError) -> str:
-    """Turn Pydantic's first error into a short 'field: reason' string."""
+    """Pydantic's first error as a short 'field: reason' string."""
     errors = exc.errors()
     if not errors:
         return "invalid request body"
     first = errors[0]
-    # loc is like ("body", "generation_params", "temperature"); drop the
-    # leading "body" for a caller-friendly field path.
     loc = [str(p) for p in first.get("loc", []) if p != "body"]
-    field = ".".join(loc) if loc else "request"
-    return f"{field}: {first.get('msg', 'invalid value')}"
+    fieldName = ".".join(loc) if loc else "request"
+    return f"{fieldName}: {first.get('msg', 'invalid value')}"

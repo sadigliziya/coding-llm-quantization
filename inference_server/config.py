@@ -1,9 +1,4 @@
-"""Startup configuration for the inference server.
-
-The values here are fixed for the lifetime of a server process. They are decided
-once (from command-line arguments)
-
-"""
+"""Startup config. Fixed for the process lifetime, built once from CLI args."""
 
 from __future__ import annotations
 
@@ -15,73 +10,47 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .agent_tools import available_tool_names
 
-# Supported dtypes, mapped to torch dtypes at load time in model_runner.py.
-# "auto" defers the choice to load time, where the hardware is known: bf16 on
-# GPUs that support it natively (Ampere+), fp16 on older GPUs (e.g. the T4/P100
-# common on free Colab/Kaggle), fp32 on CPU. See ModelRunner._resolve_dtype.
+# dtypes -> torch dtypes at load time (model_runner.py). "auto" is resolved
+# against the actual hardware in ModelRunner._resolve_dtype.
 DType = Literal["auto", "float16", "bfloat16", "float32"]
 Device = Literal["cuda", "cpu"]
-# Model placement across devices, decided at load time in model_runner.py.
-# "single" keeps the whole model on the one --device (the original behaviour).
-# "auto" hands placement to accelerate, which shards the layers across every
-# visible GPU — the only way to run a model too big for one card, e.g. a 4-bit
-# 32B across 2xT4 (16GB each). See ModelRunner.load / build_placement.
 DeviceMap = Literal["single", "auto"]
 
-# Agent-loop defaults. Kept here so they're visible
-# alongside the rest of the startup config and easy to override per model.
-#
-# The tool-call pattern extracts the JSON payload of a tool call from the
-# model's text output; its single capture group is that JSON. The default
-# matches the <tool_call>{...}</tool_call> convention used by Qwen.
-# Models with a different tool-call syntax override it via --tool-call-pattern.
+# Agent-loop defaults, kept next to the rest of the startup config.
+# The tool-call pattern's one capture group is the JSON payload; the default
+# is Qwen's <tool_call>{...}</tool_call>. Override via --tool-call-pattern.
 DEFAULT_MAX_TOOL_ITERATIONS = 5
 DEFAULT_TOOL_CALL_PATTERN = r"<tool_call>\s*(.*?)\s*</tool_call>"
 
-# How the model encodes tool calls in its output text. This selects the *parser*
-# in model_runner.py; the re-serialization back into messages is always the
-# model's own chat template, so it is format-agnostic.
-#
-#   "hermes"      — a JSON object per call, extracted by --tool-call-pattern.
-#                   Fits Hermes / Qwen2.5-Instruct / Qwen3 (default
-#                   <tool_call>{json}</tool_call>) and, with a pattern override,
-#                   Qwen2.5-Coder (<tools>{json}</tools>).
-#   "qwen3_coder" — Qwen3-Coder's XML: <function=name><parameter=k>v</parameter>
-#                   </function>. Not JSON, so it needs a dedicated parser rather
-#                   than a regex; --tool-call-pattern is ignored for it.
+# Selects the parser in model_runner.py. Re-serialization back into messages
+# always goes through the model's own chat template, so it's format-agnostic.
+#   "hermes"      - one JSON object per call, pulled out by --tool-call-pattern
+#                   (Hermes / Qwen2.5-Instruct / Qwen3, and Qwen2.5-Coder with
+#                   a pattern override).
+#   "qwen3_coder" - Qwen3-Coder XML tags. Not JSON, needs its own parser;
+#                   --tool-call-pattern is ignored.
 TOOL_FORMATS = ("hermes", "qwen3_coder")
 DEFAULT_TOOL_FORMAT = "hermes"
 ToolFormat = Literal["hermes", "qwen3_coder"]
 
-# GPTQ pre-quantized model loading. We do NOT quantize at load time anymore;
-# instead we load models that are *already* GPTQ-quantized (e.g. the Kaggle
-# `qwen2.5-coder/.../7b-instruct-gptq-int4` inputs) and just point transformers'
-# GPTQConfig at the right kernel backend. Which backend depends on the bit-width,
-# and the bit-width is auto-detected from the model path (see detect_quantization):
-#
-#   int4 -> 4-bit, exllama_v2 backend
-#   int8 -> 8-bit, triton backend
-#   (neither marker) -> full precision, no GPTQConfig
-#
-# The descriptor detect_quantization produces is a small dict, {"bits", "backend"},
-# that model_runner turns into a transformers.GPTQConfig at load time.
+# Pre-quantized GPTQ loading. We don't quantize at load time - we load weights
+# that are already GPTQ-quantized (the Kaggle *-gptq-int4/int8 inputs) and point
+# GPTQConfig at the right backend. Bit-width is sniffed from the path in
+# detect_quantization: int4 -> exllama_v2, int8 -> triton, neither -> full precision.
 GPTQ_INT4_BACKEND = "exllama_v2"
 GPTQ_INT8_BACKEND = "triton"
 
 
 class ModelConfig(BaseModel):
-    """Fixed, per-process model configuration.
-    """
+    """Fixed, per-process model configuration."""
 
     model_id: str = Field(
         description="Hugging Face model identifier, e.g. 'Qwen/Qwen2.5-Coder-7B-Instruct'."
     )
     dtype: DType = "auto"
     device: Device = "cuda"
-    # "single" pins the model to `device`; "auto" shards it across all visible
-    # GPUs via accelerate. See DeviceMap and build_placement.
+    # single = pin to `device`, auto = shard over visible GPUs (accelerate)
     device_map: DeviceMap = "single"
-
     tools: List[str] = Field(default_factory=list)
 
     max_tool_iterations: int = Field(
@@ -105,19 +74,10 @@ class ModelConfig(BaseModel):
         ),
     )
 
-    # GPTQ quantization descriptor, or None for full precision. Shape:
-    #   {"bits": 4, "backend": "exllama_v2"}
-    #   {"bits": 8, "backend": "triton"}
-    # NOT a CLI input: it is auto-detected from model_id by the
-    # _detect_and_validate_quantization validator below (the pre-quantized
-    # Kaggle path encodes the bit-width, e.g. ".../7b-instruct-gptq-int4/1").
-    # model_runner turns it into a transformers.GPTQConfig at load time. Any
-    # value passed in explicitly is overwritten by the detected one.
+    # GPTQ descriptor like {"bits": 4, "backend": "exllama_v2"}, or None for full
+    # precision. Not a CLI input - the validator below detects it from model_id,
+    # so anything passed in here gets overwritten.
     quantization: Optional[dict] = None
-
-    #NOTE: those should be later extended, not used right now
-    pruning: Optional[dict] = None
-    kv_cache_eviction: Optional[dict] = None
 
     @field_validator("tools")
     @classmethod
@@ -135,10 +95,10 @@ class ModelConfig(BaseModel):
     @field_validator("tool_call_pattern")
     @classmethod
     def _pattern_compiles_with_a_group(cls, value: str) -> str:
-        """Reject a pattern that won't compile or lacks a capture group.
+        """Reject a pattern that won't compile or has no capture group.
 
-        The parser reads ``match.group(1)`` for the tool-call JSON, so a pattern
-        with no group would fail at generation time — catch it at startup.
+        The parser reads group(1) for the tool-call JSON, so catch a bad pattern
+        at startup instead of at generation time.
         """
         try:
             compiled = re.compile(value, re.DOTALL)
@@ -153,14 +113,10 @@ class ModelConfig(BaseModel):
 
     @model_validator(mode="after")
     def _detect_and_validate_quantization(self) -> "ModelConfig":
-        """Auto-detect the GPTQ descriptor from model_id and validate its context.
+        """Detect the GPTQ descriptor from model_id, then sanity-check device/dtype.
 
-        Quantization is not a CLI switch: whether a model is GPTQ-quantized (and
-        at what bit-width) is decided entirely by its path — the pre-quantized
-        Kaggle inputs encode it as an 'int4'/'int8' marker. detect_quantization
-        turns model_id into the descriptor (or None for a full-precision path);
-        we then cross-check device/dtype, since the GPTQ exllama_v2/triton
-        kernels are GPU-only and compute in fp16/bf16.
+        The GPTQ exllama_v2/triton kernels are GPU-only and compute in fp16/bf16,
+        so a detected quantization is incompatible with cpu / float32.
         """
         self.quantization = detect_quantization(self.model_id)
         if self.quantization is None:
@@ -180,12 +136,7 @@ class ModelConfig(BaseModel):
 
     @model_validator(mode="after")
     def _validate_device_map(self) -> "ModelConfig":
-        """Reject 'auto' placement on CPU.
-
-        'auto' means "shard across the visible GPUs"; there is nothing to shard
-        on CPU, and pairing it with --device cpu is a configuration mistake we
-        catch at startup rather than silently ignoring.
-        """
+        # 'auto' shards across GPUs - nothing to shard on CPU, so reject the combo.
         if self.device_map == "auto" and self.device != "cuda":
             raise ValueError(
                 "--device-map auto requires --device cuda; it shards the model "
@@ -231,8 +182,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "4-bit 32B on 2xT4. Requires --device cuda."
         ),
     )
-    # Agent tools. Names must match entries in agent_tools.AVAILABLE_TOOLS;
-    # `choices` surfaces the valid set in --help and rejects typos at parse time.
+    # Agent tools. `choices` shows the valid set in --help and rejects typos.
     parser.add_argument(
         "--tools",
         nargs="*",
@@ -274,13 +224,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "Qwen3). 'qwen3_coder' parses Qwen3-Coder's <function=...> XML tags."
         ),
     )
-    # Quantization is NOT a CLI switch: it is auto-detected from --model-id at
-    # startup (an 'int4'/'int8' marker in the pre-quantized Kaggle path selects
-    # GPTQ 4-bit/exllama_v2 or 8-bit/triton; anything else loads full precision).
-    # See detect_quantization / ModelConfig._detect_and_validate_quantization.
+    # Quantization has no flag - it's detected from --model-id at startup.
 
-    # Conversation/performance dumping. On by default, writing one JSON record
-    # per /generate call under <dump-dir>/<run_id>/ (see inference_server.dump).
+    # Dumping. On by default, one JSON record per /generate under <dump-dir>/<run_id>/.
     parser.add_argument(
         "--dump-dir",
         default=None,
@@ -297,8 +243,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
 
     # HTTP server binding.
-    parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1).")
-    parser.add_argument("--port", type=int, default=8000, help="Bind port (default: 8000).")
+    parser.add_argument('--host', default='127.0.0.1', help='Bind host (default: 127.0.0.1).')
+    parser.add_argument('--port', type=int, default=8000, help='Bind port (default: 8000).')
     return parser
 
 
@@ -319,23 +265,15 @@ def config_from_args(args: argparse.Namespace) -> ModelConfig:
 
 
 def detect_quantization(model_id: str) -> Optional[dict]:
-    """Derive the GPTQ quantization descriptor from a model path, or None.
+    """GPTQ descriptor from the model path (int4/int8 marker), or None.
 
-    The pre-quantized Kaggle inputs encode the bit-width in the path, e.g.
-    ``.../qwen2.5-coder/transformers/7b-instruct-gptq-int4/1``. We key off the
-    ``int4`` / ``int8`` marker and pick the matching kernel backend:
-
-        int4 -> {"bits": 4, "backend": "exllama_v2"}
-        int8 -> {"bits": 8, "backend": "triton"}
-
-    A path with neither marker (a full-precision checkpoint) returns None, so the
-    model loads without a GPTQConfig. The descriptor is a plain dict — no torch —
-    so this stays importable without the ML stack; model_runner turns it into a
-    transformers.GPTQConfig at load time.
+    e.g. ".../7b-instruct-gptq-int4/1" -> {"bits": 4, "backend": "exllama_v2"}.
+    Neither marker means a full-precision checkpoint (None -> no GPTQConfig).
+    Plain dict, no torch, so it stays importable without the ML stack.
     """
-    lowered = model_id.lower()
-    if "int8" in lowered:
+    lowerId = model_id.lower()
+    if "int8" in lowerId:
         return {"bits": 8, "backend": GPTQ_INT8_BACKEND}
-    if "int4" in lowered:
+    if "int4" in lowerId:
         return {"bits": 4, "backend": GPTQ_INT4_BACKEND}
     return None

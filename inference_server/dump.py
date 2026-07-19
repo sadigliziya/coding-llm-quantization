@@ -1,41 +1,34 @@
 """Persist every /generate exchange to disk for offline analysis.
 
-The study's whole point is comparing conversations and performance across model
-configurations, so each request is written out as a self-contained JSON record.
-Records are grouped under a per-run directory (one directory per server process)
-so a sweep that restarts the server per configuration keeps its runs separate.
+We compare conversations and performance across model configs, so each request
+becomes a self-contained JSON record. Records group under a per-run directory
+(one per server process) so a sweep that restarts per config stays seperated.
 
 Layout::
 
     <dump_dir>/<run_id>/
-        run.json          # the fixed ModelConfig + run metadata, written once
-        00001.json        # request 1: request, configuration, conversation, performance
+        run.json          # fixed ModelConfig + run metadata, written once
+        00001.json        # request: request, configuration, conversation, performance
         00002.json
         ...
 
-Design choices:
-  * one file per request (not one appended log) so a crash mid-sweep never
-    corrupts earlier records and concurrent-ish writes can't interleave;
-  * dumping is best-effort — a write failure is logged and swallowed so it can
-    never take down a request whose generation already succeeded.
+One file per request (not an appended log) so a mid-sweep crash can't corrupt
+earlier records. Dumping is best-effort: a write failure is logged and swallowed.
 """
-
-from __future__ import annotations
 
 import json
 import logging
 import threading
 import time
-from pathlib import Path
 from typing import Any, Dict, Optional
+from pathlib import Path
 
 from .config import ModelConfig
 
 logger = logging.getLogger(__name__)
 
-# Where runs land unless overridden. A directory inside the package so, as the
-# task asks, dumps live "in the inference-server directory" regardless of the
-# process's working directory (which differs on Kaggle).
+# Default run location. Inside the package so dumps land in the inference-server
+# dir regardless of cwd (which differs on Kaggle).
 DEFAULT_DUMP_DIR = Path(__file__).resolve().parent / "dumps"
 
 
@@ -51,8 +44,7 @@ class RunDumper:
         self._run_dir = run_dir
         self._lock = threading.Lock()
         self._index = 0
-        # Write the run manifest up front so even a run that then produces no
-        # records still records what was launched.
+        # Manifest up front, so even a run with zero records shows what launched.
         self._write_json(
             self._run_dir / "run.json",
             {
@@ -105,11 +97,10 @@ class RunDumper:
 
     @staticmethod
     def _write_json(path: Path, payload: Dict[str, Any]) -> None:
-        # ensure_ascii=False keeps non-ASCII source/code in conversations
-        # readable rather than \uXXXX-escaped.
+        # ensure_ascii=False so non-ASCII code stays readable, not \uXXXX-escaped.
         path.write_text(
             json.dumps(payload, indent=2, ensure_ascii=False, default=str),
-            encoding="utf-8",
+            encoding='utf-8',
         )
 
 

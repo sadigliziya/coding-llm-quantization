@@ -4,11 +4,8 @@ Parses CLI arguments into a fixed ModelConfig, builds the app, and serves it
 with uvicorn.
 """
 
-from __future__ import annotations
-
 import logging
 from pathlib import Path
-
 import uvicorn
 
 from .app import create_app
@@ -25,7 +22,7 @@ def main() -> None:
     args = build_arg_parser().parse_args()
     config = config_from_args(args)
 
-    # Dumping is on unless --no-dump; --dump-dir overrides the default location.
+    # On unless --no-dump; --dump-dir overrides the default location.
     dumper = None
     if not args.no_dump:
         dump_dir = Path(args.dump_dir) if args.dump_dir else None

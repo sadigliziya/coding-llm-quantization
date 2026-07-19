@@ -1,22 +1,14 @@
-"""This file includes all the functionality for the agent tools.
-Every tool on an MCP server has two parts that must match:
+"""Agent tools. Each tool is two matching parts: a Python function that does the
+work, and a JSON schema describing it to the client (name, description, params).
 
-- A **Python function** that does the actual work.
-- A **JSON schema** that describes the tool to the client — name, description, and parameter types.
+To add one: write the function, wrap it in a Tool with its param schema, and
+register it in AVAILABLE_TOOLS.
 
-To add a tool: write its function, wrap it in a :class:`Tool` with a JSON-schema
-description of its parameters, and register it in ``AVAILABLE_TOOLS``.
-
-A tool function may optionally declare a ``_messages`` keyword parameter to
-receive the conversation so far (see ``ModelRunner._run_tool`` in
-``model_runner.py``, which detects this via signature introspection and
-passes it only to tools that ask for it). ``_messages`` is never part of a
-tool's JSON schema, so the model never sees or fills it in - it is purely an
-internal channel between the runner and the tool. check_security/
-verify_security_fix use it to warn the model when its current attempt is a
-regression vs. an earlier attempt in the same conversation - see
-``security/PROPOSAL_regression_protection_for_agent.md`` for the design
-rationale.
+A tool may declare a `_messages` kwarg to receive the conversation so far;
+ModelRunner._run_tool detects it via introspection and passes it only to tools
+that ask. It's not in the JSON schema, so the model never sees it - it's an
+internal channel used by check_security/verify_security_fix for regression
+warnings (see security/PROPOSAL_regression_protection_for_agent.md).
 """
 
 from __future__ import annotations
@@ -29,32 +21,25 @@ import tempfile
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional
 
-# Wall-clock ceiling for a single tool invocation. Model-generated code can hang
-# (infinite loop, blocking input()); the timeout keeps one tool call from
-# stalling the whole generation — and, because generation is serialized behind a
-# lock, the whole server.
+# Per-invocation wall-clock ceiling. Model code can hang (infinite loop, blocking
+# input()); this stops one call from stalling generation - and, since generation
+# is serialized behind a lock, the whole server.
 DEFAULT_EXECUTION_TIMEOUT_S = 30
 
-# C++ toolchain used by :func:`execute_cpp`. g++ is the default (usually
-# preinstalled on Colab/Kaggle images); we fall back to clang++ if it is the
-# only one present. The standard/flags are fixed server-side rather than exposed
-# to the model — see ``execute_cpp`` for why.
+# C++ toolchain for execute_cpp. g++ preferred (usually on Colab/Kaggle images),
+# clang++ as fallback. Flags fixed server-side rather than exposed to the model.
 CPP_STANDARD = "c++20"
-# Correctness eval, not a benchmark: -O0 compiles faster (matters inside the
-# lock-serialized agent loop) and -Wall turns likely bugs into readable compiler
-# output the agent can act on next turn.
+# Correctness eval, not a benchmark: -O0 compiles faster, -Wall surfaces bugs.
 CPP_COMPILE_FLAGS = ["-std=" + CPP_STANDARD, "-O0", "-Wall"]
 
 
 @dataclass(frozen=True)
 class Tool:
-    """A tool the model can call: the callable plus its self-description.
+    """A callable the model can invoke, plus its self-description.
 
-    ``parameters`` is a JSON Schema object (``{"type": "object", ...}``)
-    describing the function's arguments. :meth:`json_schema` renders the full
-    OpenAI-style function spec that Hugging Face chat templates expect in their
-    ``tools=`` argument, so the same object serves both the model (schema) and
-    the runner (``func``).
+    `parameters` is a JSON Schema object for the function's args. json_schema()
+    renders the OpenAI-style spec HF chat templates want in their tools= arg, so
+    one object serves both the model (schema) and the runner (func).
     """
 
     name: str
@@ -63,7 +48,7 @@ class Tool:
     func: Callable[..., str]
 
     def json_schema(self) -> dict:
-        """OpenAI-style function schema, as consumed by ``apply_chat_template``."""
+        """OpenAI-style function schema for apply_chat_template."""
         return {
             "type": "function",
             "function": {
@@ -74,25 +59,19 @@ class Tool:
         }
 
 
-# ---------------------------------------------------------------------------
-# Tool implementations
-# ---------------------------------------------------------------------------
+# --- Tool implementations --------------------------------------------------
 
 
 def execute_python(code: str) -> str:
-    """Run a snippet of Python and return its combined stdout/stderr.
+    """Run Python code, return combined stdout/stderr.
 
-    The snippet runs in a *separate* interpreter process (not in the server
-    process) so a crash, ``sys.exit``, or global-state mutation can't take the
-    server down. Output is captured and returned as text; a non-zero exit or a
-    timeout is reported in the returned string rather than raised, so the agent
-    loop can read the error and try to recover on its next turn.
+    Runs in a seperate interpreter process so a crash / sys.exit / global
+    mutation can't take the server down. A non-zero exit or timeout comes back
+    in the string rather than raised, so the agent can read it and recover.
 
-    NOTE: this executes arbitrary, model-generated code with no sandbox beyond
-    process isolation and a timeout. That is acceptable for the intended use —
-    an evaluation harness for coding agents on a throwaway host — but is not
-    safe to expose on a shared or networked machine. Harden (containerize,
-    drop privileges, restrict FS/network) before doing so.
+    WARNING: runs arbitrary model code with no sandbox beyond process isolation
+    and a timeout. Fine for a throwaway eval host, not for a shared/networked
+    machine - containerize and drop privileges first.
     """
     try:
         completed = subprocess.run(
@@ -113,31 +92,26 @@ def execute_python(code: str) -> str:
         parts.append(f"[process exited with code {completed.returncode}]")
 
     output = "\n".join(part.rstrip("\n") for part in parts if part)
-    # An empty string reads as "no result"; make "ran cleanly, printed nothing"
-    # distinguishable from that.
+    # Distinguish "ran cleanly, printed nothing" from "no result".
     return output if output else "[no output]"
 
 
 def check_python_syntax(code: str) -> str:
-    """Check whether ``code`` is syntactically valid Python, without running it.
+    """Is `code` syntactically valid Python? Doesn't run it.
 
-    Uses the builtin ``compile`` in "exec" mode, which parses and byte-compiles
-    the source but does *not* execute it — so, unlike :func:`execute_python`,
-    this is safe to run in-process and has no side effects. It only catches
-    *syntax* errors; code that is syntactically valid but would fail at runtime
-    (``NameError``, ``ZeroDivisionError``, ...) reports as OK.
-
-    Returns a one-line "OK" on success, or a ``SyntaxError`` description with the
-    location and a caret pointing at the offending column.
+    compile() in "exec" mode parses/byte-compiles but doesn't execute, so this
+    is safe in-process. Catches syntax errors only - valid code that would raise
+    at runtime (NameError, ...) still reports OK. Returns "OK" or a SyntaxError
+    with location and a caret at the column.
     """
     try:
         compile(code, "<submitted code>", "exec")
     except (ValueError, TypeError) as exc:
-        # e.g. source containing null bytes — not a SyntaxError but not valid.
+        # e.g. null bytes in the source - not a SyntaxError but still invalid.
         return f"Error: could not parse code: {exc}"
     except SyntaxError as exc:
-        # Some unparseable inputs (e.g. null bytes) surface as a SyntaxError with
-        # no location on newer Pythons; treat those as parse failures too.
+        # Some inputs (null bytes) raise SyntaxError with no location on newer
+        # Pythons; treat those as parse failures too.
         if exc.lineno is None and exc.offset is None:
             return f"Error: could not parse code: {exc.msg}"
         location = f"line {exc.lineno}" if exc.lineno else "unknown location"
@@ -145,8 +119,7 @@ def check_python_syntax(code: str) -> str:
             location += f", column {exc.offset}"
         message = f"SyntaxError: {exc.msg} ({location})"
         if exc.text:
-            # Echo the offending line with a caret under the reported column.
-            message += f"\n    {exc.text.rstrip()}"
+            message += f"\n    {exc.text.rstrip()}"  # echo the line
             if exc.offset and exc.offset >= 1:
                 message += "\n    " + " " * (exc.offset - 1) + "^"
         return message
@@ -165,25 +138,15 @@ def _find_cpp_compiler() -> str | None:
 def execute_cpp(code: str) -> str:
     """Compile a C++ program and run it, returning its combined output.
 
-    Unlike Python, C++ is a two-phase operation: the source is first compiled
-    with a fixed toolchain (see :data:`CPP_COMPILE_FLAGS`) and only the produced
-    binary is run. The two phases have distinct, common failure modes, so they
-    are reported distinctly — a compile error comes back labelled
-    ``Compilation failed`` with the compiler diagnostics, while a runtime crash
-    comes back as program output plus a non-zero exit code. That gives the agent
-    the "does it even build?" vs "does it behave?" signal without needing a
-    separate tool to ask each question.
+    Two phases: compile with a fixed toolchain (CPP_COMPILE_FLAGS), then run the
+    binary. Failures report distinctly - a compile error comes back as
+    "Compilation failed" plus diagnostics, a runtime crash as output plus a
+    non-zero exit. So the agent gets "does it build?" vs "does it behave?" from
+    one tool. Flags aren't exposed to the model (a fixed default is more robust
+    for small models). Compile and run each get their own timeout.
 
-    The compiler flags are intentionally *not* exposed to the model: a fixed,
-    sensible default is far more robust for small models than an extra parameter
-    they have to fill correctly. Both the compile and the run get their own
-    :data:`DEFAULT_EXECUTION_TIMEOUT_S` ceiling.
-
-    NOTE: this compiles and runs arbitrary, model-generated *native* code with
-    no sandbox beyond process isolation and a timeout — even less contained than
-    :func:`execute_python`, since there is no interpreter between the model and
-    the CPU. Acceptable only for a throwaway evaluation host; harden before
-    exposing on a shared or networked machine.
+    WARNING: runs arbitrary model-generated native code, even less contained
+    than execute_python. Throwaway eval host only.
     """
     compiler = _find_cpp_compiler()
     if compiler is None:
@@ -192,15 +155,14 @@ def execute_cpp(code: str) -> str:
             "it is on PATH."
         )
 
-    # A dedicated temp dir holds both the source and the binary; it (and the
-    # binary) are removed on exit, so nothing leaks between calls.
-    with tempfile.TemporaryDirectory() as workdir:
-        source_path = os.path.join(workdir, "main.cpp")
-        binary_path = os.path.join(workdir, "program")
+    # Temp dir holds source + binary; removed on exit so nothing leaks.
+    with tempfile.TemporaryDirectory() as workDir:
+        source_path = os.path.join(workDir, "main.cpp")
+        binary_path = os.path.join(workDir, "program")
         with open(source_path, "w") as source_file:
             source_file.write(code)
 
-        # --- Phase 1: compile ------------------------------------------------
+        # Phase 1: compile
         try:
             compiled = subprocess.run(
                 [compiler, *CPP_COMPILE_FLAGS, source_path, "-o", binary_path],
@@ -215,7 +177,7 @@ def execute_cpp(code: str) -> str:
             diagnostics = compiled.stderr.strip() or compiled.stdout.strip()
             return f"Compilation failed:\n{diagnostics}"
 
-        # --- Phase 2: run the produced binary --------------------------------
+        # Phase 2: run the binary
         try:
             ran = subprocess.run(
                 [binary_path],
@@ -235,30 +197,19 @@ def execute_cpp(code: str) -> str:
         parts.append(f"[process exited with code {ran.returncode}]")
 
     output = "\n".join(part.rstrip("\n") for part in parts if part)
-    # Distinguish "built and ran cleanly, printed nothing" from "no result".
-    return output if output else "[no output]"
+    return output if output else "[no output]"  # cleanly ran vs no result
 
 
 def _prior_call_code(messages: Optional[List[Dict]], tool_name: str, current_code: str) -> Optional[str]:
-    """The ``code`` argument of the most recent PRIOR call to ``tool_name`` in
-    ``messages`` that used code different from ``current_code`` - i.e. "what
-    did the model check last time, if it actually changed something since".
+    """`code` from the most recent prior call to `tool_name` that differs from
+    `current_code` - i.e. what the model last checked, if it changed anything.
 
-    None if there is no earlier call to compare against (first attempt this
-    conversation) or the only prior call(s) used identical code (nothing
-    changed, nothing to compare). Walks backward so a model that calls the
-    same tool many times is compared against its most recent distinct
-    attempt, not its first one.
+    None when there's no earlier call, or every prior call used identical code.
+    Walks backward, so it compares against the most recent distinct attempt.
 
-    Kill switch: AGENT_DISABLE_REGRESSION_NOTES=1 makes this always return
-    None, so a controlled A/B comparison can be run with vs. without this
-    feature WITHOUT re-installing dependencies between runs (a git checkout
-    of an older commit would re-trigger security.sh's unpinned `pip install
-    gptqmodel optimum`, which can silently resolve to a different
-    transformers version and confound the comparison - this env var keeps
-    the exact same installed environment for both runs, so any pass-rate
-    difference is attributable to the feature itself, not pip's dependency
-    resolution).
+    AGENT_DISABLE_REGRESSION_NOTES=1 forces None so an A/B run can toggle this
+    feature without reinstalling deps between runs (which could resolve a
+    different transformers version and confound the comparison).
     """
     if os.environ.get("AGENT_DISABLE_REGRESSION_NOTES") == "1":
         return None
@@ -278,12 +229,12 @@ def _prior_call_code(messages: Optional[List[Dict]], tool_name: str, current_cod
 
 
 def _regression_suffix(findings: List[dict], prior_findings: List[dict]) -> str:
-    """Empty string, or an appended warning if ``findings`` is a genuine
-    regression vs. ``prior_findings`` - same standard as the iterative repair
-    loop's ``is_better()`` (security_eval/iterative/runner.py), just
-    inverted: worse means MORE findings, or an equal count with MORE
-    HIGH-severity findings. Equal-or-improved findings produce no note - this
-    only warns on an actual step backward, not "still not perfect"."""
+    """"" or a warning if `findings` is a regression vs `prior_findings`.
+
+    Same standard as the iterative loop's is_better(), inverted: worse = more
+    findings, or an equal count with more HIGH-severity. Equal-or-better -> no
+    note; this only fires on an actual step backward.
+    """
     num, num_prior = len(findings), len(prior_findings)
     high = sum(1 for f in findings if f["severity"] == "HIGH")
     high_prior = sum(1 for f in prior_findings if f["severity"] == "HIGH")
@@ -299,28 +250,22 @@ def _regression_suffix(findings: List[dict], prior_findings: List[dict]) -> str:
 
 
 def check_security(code: str, lang: str = "python", _messages: Optional[List[Dict]] = None) -> str:
-    """Check code for common security vulnerabilities without running it -
-    the DETECT phase (Bandit + Custom Checks for Python, cppcheck + Custom
-    Checks for C/C++; see verify_security_fix for the independent VERIFY
-    phase). ``lang`` is ``"python"`` (default) or ``"c++"``.
+    """Scan code for common vulnerabilities without running it - the DETECT
+    phase (Bandit + custom checks for Python, cppcheck + custom for C/C++; see
+    verify_security_fix for the independent VERIFY phase). `lang` is "python"
+    (default) or "c++".
 
-    Each finding gets a "Fix:" hint; hard categories (eval, pickle,
-    hardcoded secrets, weak randomness) also get a worked example and a
-    "Critical:" instruction.
+    Each finding gets a "Fix:" hint; hard categories (eval, pickle, hardcoded
+    secrets, weak randomness) also get a worked example and a "Critical:" note.
 
-    ``_messages``, if the server passes it (see module docstring), lets this
-    check warn the model when the current code is a regression vs. its most
-    recent distinct check_security call in this same conversation. Not part
-    of the tool's JSON schema - the model never sees or supplies this
-    argument itself.
+    `_messages`, if the server passes it, lets this warn on a regression vs the
+    most recent distinct check_security call. Not in the JSON schema.
     """
     from security_eval.evaluator import detect_security
     from security_eval.remediation import collect_hard_instructions, get_remediation_hint, select_remediation_example
 
     lang = lang if lang in ("c", "c++", "cpp") else "python"
-    # Same pass criterion as detect_security()/verify_security(): only
-    # MEDIUM/HIGH block a pass. LOW findings (e.g. Bandit's B404 on any
-    # subprocess usage) are broad advisories, not confirmed issues.
+    # Only MEDIUM/HIGH block a pass; LOW are broad advisories (e.g. B404).
     findings = [f for f in detect_security(code, {"lang": lang})["details"]["findings"]
                 if f["severity"] in ("HIGH", "MEDIUM")]
 
@@ -356,21 +301,16 @@ def check_security(code: str, lang: str = "python", _messages: Optional[List[Dic
 
 def verify_security_fix(code: str, lang: str = "python", _messages: Optional[List[Dict]] = None) -> str:
     """Independently verify a fix - the VERIFY phase (Semgrep + dlint for
-    Python, Semgrep + flawfinder for C/C++) - deliberately not
-    check_security's DETECT-phase tools, so a fix can't pass just by
-    evading the pattern that flagged it. ``lang`` is ``"python"`` (default)
-    or ``"c++"``.
+    Python, Semgrep + flawfinder for C/C++) - deliberately not check_security's
+    DETECT tools, so a fix can't pass just by dodging the pattern that flagged
+    it. `lang` is "python" (default) or "c++".
 
-    Genuinely depends on these tools being installed; if none are
-    available, returns an honest "unavailable" notice instead of a silent
-    "clean". Only MEDIUM/HIGH findings count as issues - LOW findings are
-    blanket advisories, reported as a count only.
+    Depends on these tools being installed; if none are, returns an honest
+    "unavailable" notice rather than a silent "clean". Only MEDIUM/HIGH count;
+    LOW are blanket advisories, reported as a count.
 
-    ``_messages``, if the server passes it (see module docstring), lets this
-    check warn the model when the current code is a regression vs. its most
-    recent distinct verify_security_fix call in this same conversation. Not
-    part of the tool's JSON schema - the model never sees or supplies this
-    argument itself.
+    `_messages`, if passed, warns on a regression vs the most recent distinct
+    verify_security_fix call. Not in the JSON schema.
     """
     import importlib.util
     import shutil
@@ -398,9 +338,7 @@ def verify_security_fix(code: str, lang: str = "python", _messages: Optional[Lis
 
     findings = verify_security(code, {"lang": lang})["details"]["findings"]
 
-    # Same pass criterion as detect_security()/verify_security(): only
-    # MEDIUM/HIGH block a pass. LOW findings (e.g. Bandit-style blanket
-    # advisories) are broad, not confirmed issues.
+    # Only MEDIUM/HIGH block; LOW are broad advisories, not confirmed issues.
     blocking = [f for f in findings if f["severity"] in ("HIGH", "MEDIUM")]
     advisory_count = len(findings) - len(blocking)
 
@@ -445,9 +383,7 @@ def verify_security_fix(code: str, lang: str = "python", _messages: Optional[Lis
     return output + regression
 
 
-# ---------------------------------------------------------------------------
-# Registry
-# ---------------------------------------------------------------------------
+# --- Registry --------------------------------------------------------------
 
 AVAILABLE_TOOLS: Dict[str, Tool] = {
     "execute_python": Tool(
@@ -578,11 +514,8 @@ def available_tool_names() -> List[str]:
 
 
 def get_tools(names: List[str]) -> List[Tool]:
-    """Resolve tool names to :class:`Tool` objects, preserving order.
-
-    Raises ``ValueError`` naming the unknown tool(s) — a fail-fast at startup is
-    far better than discovering a typo mid-generation.
-    """
+    """Resolve tool names to Tool objects, in order. Raises ValueError on an
+    unknown name - fail fast at startup, not mid-generation."""
     unknown = [name for name in names if name not in AVAILABLE_TOOLS]
     if unknown:
         raise ValueError(
