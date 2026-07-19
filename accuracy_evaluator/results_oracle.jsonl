@@ -1,0 +1,14 @@
+{"config_id": "mock-oracle", "dataset": "humaneval", "language": "python", "task_id": "HumanEval/0", "sample_idx": 0, "passed": true, "error_type": "passed", "detail": "", "prompt_version": "v3"}
+{"config_id": "mock-oracle", "dataset": "humaneval", "language": "python", "task_id": "HumanEval/1", "sample_idx": 0, "passed": true, "error_type": "passed", "detail": "", "prompt_version": "v3"}
+{"config_id": "mock-oracle", "dataset": "humaneval", "language": "python", "task_id": "HumanEval/2", "sample_idx": 0, "passed": true, "error_type": "passed", "detail": "", "prompt_version": "v3"}
+{"config_id": "mock-oracle", "dataset": "mbpp", "language": "python", "task_id": "Mbpp/1", "sample_idx": 0, "passed": true, "error_type": "passed", "detail": "", "prompt_version": "v3"}
+{"config_id": "mock-oracle", "dataset": "mbpp", "language": "python", "task_id": "Mbpp/2", "sample_idx": 0, "passed": true, "error_type": "passed", "detail": "", "prompt_version": "v3"}
+{"config_id": "mock-oracle", "dataset": "mbpp", "language": "python", "task_id": "Mbpp/3", "sample_idx": 0, "passed": true, "error_type": "passed", "detail": "", "prompt_version": "v3"}
+{"config_id": "mock-oracle", "dataset": "humaneval_plus", "language": "python", "task_id": "HumanEval/0", "sample_idx": 0, "passed": true, "error_type": "passed", "detail": "", "prompt_version": "v3"}
+{"config_id": "mock-oracle", "dataset": "humaneval_plus", "language": "python", "task_id": "HumanEval/2", "sample_idx": 0, "passed": true, "error_type": "passed", "detail": "", "prompt_version": "v3"}
+{"config_id": "mock-oracle", "dataset": "humaneval_plus", "language": "python", "task_id": "HumanEval/3", "sample_idx": 0, "passed": true, "error_type": "passed", "detail": "", "prompt_version": "v3"}
+{"config_id": "mock-oracle", "dataset": "humaneval_plus", "language": "python", "task_id": "HumanEval/4", "sample_idx": 0, "passed": true, "error_type": "passed", "detail": "", "prompt_version": "v3"}
+{"config_id": "mock-oracle", "dataset": "mbpp_plus", "language": "python", "task_id": "Mbpp/11", "sample_idx": 0, "passed": true, "error_type": "passed", "detail": "", "prompt_version": "v3"}
+{"config_id": "mock-oracle", "dataset": "mbpp_plus", "language": "python", "task_id": "Mbpp/12", "sample_idx": 0, "passed": true, "error_type": "passed", "detail": "", "prompt_version": "v3"}
+{"config_id": "mock-oracle", "dataset": "mbpp_plus", "language": "python", "task_id": "Mbpp/13", "sample_idx": 0, "passed": true, "error_type": "passed", "detail": "", "prompt_version": "v3"}
+{"config_id": "mock-oracle", "dataset": "mbpp_plus", "language": "python", "task_id": "Mbpp/14", "sample_idx": 0, "passed": true, "error_type": "passed", "detail": "", "prompt_version": "v3"}
