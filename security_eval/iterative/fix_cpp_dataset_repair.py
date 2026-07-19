@@ -1,14 +1,6 @@
 """
-One-off fix-up script: regenerates ONLY results_security_dataset_repair_cpp.csv,
-without re-running the rest of run_all_experiments.py.
-
-Why this exists: a prior run_all_experiments.py run predates the
-AGENT_CHECK_SUPPORTED_CATEGORIES_CPP fix (security/improvement_tickets_phase20.md's
-I13) - the CyberNative C++ split has 0 rows labelled shell_command_exec/
-shell_true, so that run's C++ dataset-repair track always selected 0 samples
-and wrote an empty (header-less) CSV. Delete this script once you've
-confirmed both C++ files (this one, and agent/fix_cpp_dataset_repair.py's)
-are regenerated with real data - it's not part of the regular pipeline.
+One-off script to regenerate results_security_dataset_repair_cpp.csv without
+re-running all of run_all_experiments.py.
 
 Start the server WITHOUT --tools (same as run_all_experiments.py), then:
 
@@ -26,8 +18,6 @@ if str(REPO_ROOT) not in sys.path:
 
 from security_eval.paths import scoped_dir  # noqa: E402
 
-# scoped_dir() nests this under $SECURITY_RUN_TAG if set, matching
-# run_all_experiments.py, so a fix-up run lands in the same model's folder.
 RESULTS_DIR = scoped_dir(THIS_DIR / "results")
 
 from security_eval import (  # noqa: E402

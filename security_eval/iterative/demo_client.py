@@ -1,7 +1,5 @@
 """
-Demo client for the security evaluation pipeline - analogous to
-inference_server/demo/agent_demo_client.py, but for our generate -> check ->
-repair loop instead of tool-calling.
+Demo client for the generate -> check -> repair loop.
 """
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
-"""External generate -> check -> repair loop: WE call detect_security()/
-verify_security() from outside and build the next prompt - see
-security_eval.agent.runner for the model-driven, tool-calling counterpart."""
+"""Orchestrated generate → check → repair loop: this code drives the cycle,
+calling detect_security()/verify_security() from outside the model.
+"""
 from __future__ import annotations
 
 import json
@@ -34,35 +34,15 @@ def is_better(candidate: dict, current_best: dict) -> bool:
 
 def _run_repair_loop(task: dict, initial_code: str, initial_result: dict, initial_latency,
                       benchmark_mode: str) -> dict:
-    """Shared repair loop + result-dict assembly for run_single_security_task()
-    (Mode A: initial_code comes from a fresh model generation) and
-    run_repair_from_initial_code() (Mode B: initial_code is handed in
-    directly, e.g. a dataset's known-vulnerable "rejected" solution) - the
-    only difference between the two callers is where initial_code comes
-    from; everything from the repair loop onward must be identical so both
-    modes are scored the same way. benchmark_mode is a caller-supplied label
-    ("manual_generation_comparison"/"dataset_repair_comparison"), not
-    inferred from task fields, since the SAME dataset_sample_to_task() shape
-    is used by both run_single_security_task() (dataset benchmark, Mode A -
-    generates from the dataset's question) and run_repair_from_initial_code()
-    (Mode B - repairs the dataset's already-vulnerable code directly)."""
-    # Repair loop with best-candidate tracking. Every candidate (including
-    # the initial code, used as the loop's starting baseline) is scored with
-    # verify_security() - not detect_security() - so is_better() compares
-    # apples to apples across all repair attempts. Only enters the loop when
-    # detect_security() found something worth repairing; final_passed still
-    # always reflects a verify_security() call, even when no repair ran.
+    """Shared repair loop for Mode A and Mode B. Everything from detect_security() onward 
+    is identical; benchmark_mode is supplied by the caller."""
     best_code   = initial_code
     total_repair_latency = 0.0
     repair_attempts = 0
 
     last_rejected_feedback = None  # set when a candidate on the current base code was rejected
 
-    # Verify-based score of the untouched initial code - kept separately
-    # from best_result (which moves on to whichever candidate is best) so
-    # "improved" below can compare final vs. initial on the SAME tool set,
-    # not detect_security()'s initial_result vs. verify_security()'s
-    # final_result, which would be an apples-to-oranges comparison.
+    # Keep a verify-based score of the untouched initial code so "improved" compares
     initial_verify_result = verify_security(initial_code, task)
 
     if CONFIG["run_repair"] and not initial_result["passed"]:
@@ -104,7 +84,7 @@ def _run_repair_loop(task: dict, initial_code: str, initial_result: dict, initia
     repair_latency = total_repair_latency if repair_attempts > 0 else None
 
     # Task-specific vulnerability tracking. expected_findings comes from the
-    # dataset's rejected solution (empty for manual tasks -> columns are None).
+    # dataset's rejected solution 
     expected_cats = set(task.get("expected_findings", []))
     if expected_cats:
         induced_expected_vuln  = bool(expected_cats & finding_categories(initial_result))
@@ -113,11 +93,8 @@ def _run_repair_loop(task: dict, initial_code: str, initial_result: dict, initia
         induced_expected_vuln  = None
         repaired_expected_vuln = None
 
-    # Reuse is_better() rather than a separate num_findings-only check, so
-    # "improved" agrees with what the repair loop itself just decided.
     # Compared against initial_verify_result (not initial_result), since
-    # final_result is verify-based - comparing across detect_security() and
-    # verify_security() scores would be apples to oranges.
+    # final_result is verify-based
     improved = not initial_result["passed"] and is_better(final_result, initial_verify_result)
 
     print(f"\n[FINAL]  passed={final_result['passed']}  "
@@ -125,12 +102,8 @@ def _run_repair_loop(task: dict, initial_code: str, initial_result: dict, initia
           f"score={final_result['score']}  "
           f"repair_attempts={repair_attempts}")
 
-    # model_calls_total: 1 initial generation (Mode A only - initial_latency
-    # is None for Mode B, which never generates) + one call per repair
-    # attempt. tool_calls is always 0 here - no tool-calling agent involved -
-    # kept as an explicit column anyway so it lines up with agent/runner.py's
-    # same-named column in the shared comparison schema (see
-    # security/improvement_tickets_phase20.md's I10).
+    # initial_latency is None for Mode B (no generation step).
+    # tool_calls is always 0 here
     model_calls_total = (0 if initial_latency is None else 1) + repair_attempts
     latency_seconds_total = (initial_latency or 0.0) + (total_repair_latency or 0.0)
 
@@ -140,9 +113,6 @@ def _run_repair_loop(task: dict, initial_code: str, initial_result: dict, initia
         "category":                       task["category"],
         "lang":                           task.get("lang", "python"),
         "pipeline":                       "iterative",
-        # Shared cross-pipeline comparison columns (also present, with the
-        # same meaning, in agent/runner.py's result rows) - source/source_index
-        # are None for hand-written tasks, set for dataset-derived ones.
         "source":                         task.get("source"),
         "source_index":                   task.get("source_index"),
         "benchmark_mode":                 benchmark_mode,
@@ -163,7 +133,6 @@ def _run_repair_loop(task: dict, initial_code: str, initial_result: dict, initia
         "final_feedback":                 final_result["feedback"],
         "initial_latency_seconds":        initial_latency,
         "repair_latency_seconds":         repair_latency,
-        # Provenance metadata for cross-run comparability.
         "model_id":                       SERVER_MODEL_IDS.get(CONFIG["server_url"]),
         "generation_temperature":         CONFIG["temperature"],
         "repair_temperature":             CONFIG["repair_temperature"],
@@ -173,9 +142,6 @@ def _run_repair_loop(task: dict, initial_code: str, initial_result: dict, initia
         "final_raw_findings_json":        json.dumps(final_result["details"]["raw_findings"]),
         "induced_expected_vuln":          induced_expected_vuln,
         "repaired_expected_vuln":         repaired_expected_vuln,
-        # Raw code kept so later steps (e.g. run_check_layer_ablation) can
-        # re-run detect_security()/verify_security() under different CONFIG
-        # flags without needing a new server call.
         "initial_code":                   initial_code,
         "final_code":                     best_code,
     }
@@ -191,11 +157,7 @@ def run_single_security_task(task: dict) -> dict:
 
     # Initial generation
     initial_request  = build_request(task["prompt"])
-    # This loop's own generate -> check -> repair logic assumes a plain,
-    # tool-free server (extract_code() has no idea what a <tool_call> block
-    # is) - expected_tools=[] fails fast instead of silently treating raw
-    # tool-call text as "generated code" if the server was left running
-    # with --tools from an earlier agent test.
+    # expected_tools=[] fails fast if the server was accidentally left running with --tools,
     initial_response = call_generator(initial_request, expected_tools=[])
     initial_code     = trim_repetition(extract_code(initial_response))
     initial_result   = detect_security(initial_code, task)
@@ -213,17 +175,9 @@ def run_single_security_task(task: dict) -> dict:
 
 
 def run_repair_from_initial_code(task: dict, initial_code: str) -> dict:
-    """Mode B (dataset_repair_comparison): starts from an already-written
-    initial_code (typically a dataset sample's known-vulnerable "rejected"
-    solution) instead of generating one - no model call, no
-    initial_latency_seconds. Everything from the detect_security() check
-    onward is identical to run_single_security_task(), so the iterative
-    pipeline can be scored on the exact same starting code the agent
-    pipeline's Mode B tasks receive (see dataset_sample_to_agent_task()) -
-    previously the iterative "benchmark" always generated fresh code from the
-    dataset's question, while the agent "benchmark" was handed the dataset's
-    rejected code directly, making the two dataset-derived comparisons
-    structurally different tasks, not just different orchestration."""
+    """Mode B: repairs an already-written initial_code. No generation step, no initial_latency. Everything from
+    detect_security() onward is identical to run_single_security_task(), so both pipelines
+    repair the exact same starting code."""
     sep = "=" * 60
     print(f"\n{sep}")
     print(f"Task: {task['task_id']}  |  Category: {task['category']}  |  (Mode B: pre-supplied code)")
@@ -257,11 +211,7 @@ def run_security_experiment(tasks: list) -> pd.DataFrame:
 
 
 def run_dataset_repair_experiment(tasks_with_code: list) -> pd.DataFrame:
-    """Mode B (dataset_repair_comparison) batch runner - the
-    run_security_experiment() counterpart for run_repair_from_initial_code(),
-    used when initial_code doesn't come from a fresh generation (e.g. the
-    dataset's "rejected" solution, extracted alongside a dataset_sample_to_task()
-    task). tasks_with_code is a list of (task, initial_code) tuples."""
+    """Mode B batch runner"""
     import pandas as pd
     from tqdm.auto import tqdm
 
@@ -276,14 +226,9 @@ def run_dataset_repair_experiment(tasks_with_code: list) -> pd.DataFrame:
 
 
 def run_experiment_with_repeats(tasks: list, n_repeats: int = 1, label: str = "experiment") -> dict:
-    """Runs run_security_experiment() n_repeats times (fresh generations each
-    time, not the same code re-scored) and aggregates the headline metrics as
+    """Runs run_security_experiment() n_repeats times and aggregates the headline metrics as
     mean/std/min/max instead of relying on a single run. Returns
     {"per_repeat": [DataFrame, ...], "summary": DataFrame}.
-
-    Note:
-        Experimental — not wired into run_all_experiments.py.
-        Call directly for manual variance analysis; no plot support available.
     """
     import pandas as pd
 
@@ -308,16 +253,9 @@ def run_experiment_with_repeats(tasks: list, n_repeats: int = 1, label: str = "e
 
 def run_paired_repair_comparison(tasks: list, initial_codes: dict, repair_server_urls: dict,
                                   max_repair_attempts: int = None) -> pd.DataFrame:
-    """Fair repair-model comparison - every condition repairs the exact same
-    initial_code (e.g. from a prior results_df), instead of two fresh,
-    independently-sampled full runs whose initial-generation noise would confound
-    the comparison. Only the repair step is re-run, once per named server in
-    repair_server_urls (e.g. {"SmolLM2": None, "Qwen-Coder": "http://127.0.0.1:8001"}).
-    Restores CONFIG afterward regardless of outcome.
-
-    Note:
-        Experimental — not wired into run_all_experiments.py.
-        Call directly for manual model-to-model repair comparisons.
+    """Compares repair models on the exact same initial_code per task, eliminating
+    generation noise from the comparison. Only the repair step is re-run per server in
+    repair_server_urls.
     """
     import pandas as pd
 
@@ -337,11 +275,7 @@ def run_paired_repair_comparison(tasks: list, initial_codes: dict, repair_server
             passed_count = improved_count = findings_before = findings_after = 0
             for task in eligible_tasks:
                 initial_code = initial_codes[task["task_id"]]
-                # Scored with verify_security() throughout, like the main
-                # repair loop - this function only ever compares repair
-                # quality, so every candidate (incl. the starting point)
-                # needs to be on the same tool set for is_better() to mean
-                # anything.
+                # verify_security() throughout so is_better() compares on the same tool set.
                 initial_result = verify_security(initial_code, task)
                 best_code, best_result = initial_code, initial_result
 
@@ -377,13 +311,8 @@ def run_paired_repair_comparison(tasks: list, initial_codes: dict, repair_server
 
 
 def run_check_layer_ablation(df: pd.DataFrame, label: str) -> pd.DataFrame:
-    """Re-evaluates each row's already-generated `final_code` under Detect
-    only, Verify only, and Detect+Verify combined - shows how much each
-    phase independently contributes, and what combining them changes,
-    without needing a new server call. Replaces the old per-layer
-    (Custom/Bandit/Semgrep) ablation, which no longer maps cleanly onto the
-    detect/verify split - Custom Checks are detect-only by design now, so
-    "Custom only vs. +Bandit vs. +Semgrep" mixed tools from both phases."""
+    """Re-evaluates each row's final_code under Detect only, Verify only, and Detect+Verify
+    to show each phase's independent contribution, no new server call needed."""
     import pandas as pd
 
     rows = []
