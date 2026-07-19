@@ -1,26 +1,15 @@
 """
-Demo client for the security evaluation pipeline's ReAct-style agent loop -
-analogous to inference_server/demo/agent_demo_client.py, but exercises the
-check_security tool instead of execute_python.
+Demo client for the ReAct-style security agent.
 
-Requires a server started with both tools in AGENT_TOOLS_EXPECTED
-(agent/runner.py) enabled and a tool-calling-capable model (see
-inference_server/demo/README.md - Qwen2.5-1.5B-Instruct works on CPU):
+Start the server first:
 
     python -m inference_server --model-id Qwen/Qwen2.5-1.5B-Instruct \
         --device cpu --dtype bfloat16 \
         --tools check_security verify_security_fix
 
-Then, in a second terminal:
+Then run:
 
     python security_eval/agent/agent_demo_client.py
-
-Separate from security_eval/iterative/demo_client.py, which demonstrates the
-OTHER agent style this project already has: an iterative generate -> check ->
-repair loop (security_eval/iterative/runner.py) that already satisfies the
-project's "Security-Repair Agent" requirement on its own. This script shows a
-second, complementary style - the model calling a security tool on itself,
-ReAct-style, within a single /generate call - not a replacement for the loop.
 """
 from __future__ import annotations
 
@@ -32,17 +21,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 from security_eval.agent.runner import AGENT_TOOLS_EXPECTED  # noqa: E402
 from security_eval.agent.tasks import AGENT_CHECK_TASKS  # noqa: E402
 from security_eval.client import call_generator, wait_until_server_ready  # noqa: E402
-from security_eval.evaluator import verify_security  # noqa: E402
-from security_eval.extract import extract_code  # noqa: E402
+from security_eval.evaluator import verify_security # noqa: E402
+from security_eval.extract import extract_code # noqa: E402
 
-# The shell=True task from run_tool_calling_experiment()'s own task set
-# (AGENT_CHECK_TASKS[1]) - one shared source for the prompt wording instead
-# of a second, drifting copy here.
+# Reuse the shell=True task directly so the prompt can't drift from the real benchmark.
 PROMPT = AGENT_CHECK_TASKS[1]["prompt"]
 
 
 def _print_turn(turn: dict) -> None:
-    """Pretty-print one conversation turn, including tool calls / tool output."""
+    """Prints one conversation turn including tool calls."""
     role = turn["role"]
     if role == "assistant" and turn.get("tool_calls"):
         for call in turn["tool_calls"]:
@@ -61,17 +48,12 @@ def main() -> None:
 
     request = {
         "prompt": PROMPT,
-        # Higher than the usual 400: a model that narrates its plan before
-        # acting ("Step 1... Step 2..." before ever reaching a tool call)
-        # needs more budget to still get there.
+        # Extra headroom for models that narrate before calling the tool.
         "generation_params": {"max_new_tokens": 600, "temperature": 0},
     }
 
     print(f"Prompt: {request['prompt']}\n")
-    # Fail fast with a clear message if this server isn't the one started
-    # with --tools check_security verify_security_fix, instead of silently
-    # getting a single-turn reply and a confusing "no tool call happened"
-    # result.
+    # Fails fast if the server wasn't started with --tools check_security verify_security_fix.
     response = call_generator(request, expected_tools=AGENT_TOOLS_EXPECTED)
 
     print("--- conversation ---")
@@ -91,9 +73,7 @@ def main() -> None:
         print(f"\nPerformance: {model_calls} model call(s), {tool_calls} tool call(s), "
               f"latency={perf['latency_seconds']:.2f}s")
 
-    # Compare what the model's own tool call saw with verify_security() -
-    # the same function that decides final_passed for every agent task,
-    # regardless of what the model itself called.
+    # Same evaluation function used for every agent task in the benchmark.
     final_code = extract_code(response)
     print("\n--- final extracted code ---")
     print(final_code)
