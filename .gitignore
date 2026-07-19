@@ -5,3 +5,6 @@ __pycache__/
 
 # Dumped conversations and performance records (inference_server/dump.py)
 inference_server/dumps/
+
+# PyCharm project files
+.idea/
