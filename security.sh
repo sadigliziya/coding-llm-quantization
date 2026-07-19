@@ -125,7 +125,12 @@ run_phase() {
     fi
 
     echo "Model ready at $BASE_URL — running $python_script"
-    python "$python_script"
+    # PY_SCRIPT_ARGS (an array), if set by the caller before invoking
+    # run_phase, is passed to the experiment script itself - separate from
+    # extra_server_args above, which go to the inference server. Left unset
+    # by every caller except the Agent phase's --no-tools ablation, so it
+    # expands to nothing (no `set -u` in this script) for everyone else.
+    python "$python_script" "${PY_SCRIPT_ARGS[@]}"
     local rc=$?
 
     if [ "$rc" -ne 0 ]; then
@@ -179,9 +184,43 @@ if [ "$RUN_AGENT" = "true" ]; then
     # split across a `(a)|(b)` alternation. Override with TOOL_CALL_PATTERN=
     # <regex> for a non-Coder model that needs the plain Hermes default.
     TOOL_CALL_PATTERN="${TOOL_CALL_PATTERN:-(?:<tool_call>|<tools>)\s*(.*?)\s*(?:</tool_call>|</tools>)}"
+
+    # AGENT_TOOLS lets a no-tools ablation run share this same script: set
+    # AGENT_TOOLS="" (and RUN_ITERATIVE=false, so the iterative phase above is
+    # skipped) to start the server WITHOUT --tools and pass --no-tools through
+    # to run_agent_experiment.py, which then writes *_no_tools.csv results
+    # instead of overwriting the normal with-tools run's CSVs - see that
+    # script's --no-tools docs for what this isolates. Defaults to both tools,
+    # i.e. today's normal Agent Pipeline behavior, unchanged.
+    # Diagnostic, printed BEFORE the default substitution below: distinguishes
+    # "AGENT_TOOLS was never set in this shell" from "AGENT_TOOLS was set to
+    # an empty string" - these look identical from the Python/Kaggle side
+    # (os.environ["AGENT_TOOLS"] = "") but behave differently here, and a
+    # live run silently fell back to the with-tools default because the env
+    # var never reached this bash process at all. No downstream message told
+    # us that - this line makes it visible directly in the log from now on.
+    if [ -z "${AGENT_TOOLS+set}" ]; then
+        echo "AGENT_TOOLS: not set in this shell -> defaulting to both tools (with-tools run)."
+    elif [ -z "$AGENT_TOOLS" ]; then
+        echo "AGENT_TOOLS: set to an empty string -> no-tools ablation run."
+    else
+        echo "AGENT_TOOLS: '$AGENT_TOOLS' -> with-tools run."
+    fi
+
+    AGENT_TOOLS="${AGENT_TOOLS-check_security verify_security_fix}"
+    if [ -n "$AGENT_TOOLS" ]; then
+        SERVER_TOOL_ARGS=(--tools $AGENT_TOOLS)
+        PY_SCRIPT_ARGS=()
+        echo "Agent Pipeline mode: WITH tools ($AGENT_TOOLS)"
+    else
+        SERVER_TOOL_ARGS=()
+        PY_SCRIPT_ARGS=(--no-tools)
+        echo "Agent Pipeline mode: NO-TOOLS ablation (--no-tools passed to run_agent_experiment.py)"
+    fi
+
     run_phase "Agent" "$LOG_DIR/inference_server_agent.log" \
         security_eval/agent/run_agent_experiment.py \
-        --tools check_security verify_security_fix \
+        "${SERVER_TOOL_ARGS[@]}" \
         --max-tool-iterations 3 \
         --tool-call-pattern "$TOOL_CALL_PATTERN"
     [ $? -ne 0 ] && overall_rc=1

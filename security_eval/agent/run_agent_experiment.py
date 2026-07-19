@@ -31,6 +31,13 @@ Then, in a second terminal:
 
     python security_eval/agent/run_agent_experiment.py
 
+Pass --no-tools to instead run the SAME tasks against a server started
+WITHOUT --tools - a no-tools ablation that isolates whether a pass-rate
+difference vs. the iterative loop comes from tool access itself or just from
+the agent pipeline's different task framing. That mode writes
+*_no_tools.csv files (so they don't overwrite a with-tools run in the same
+results/ folder) and skips the iterative-loop comparison plots.
+
 Reads the iterative loop's results from security_eval/iterative/results/
 (results_security.csv for Mode A, results_security_dataset_repair(_cpp).csv
 for Mode B - all written by a prior iterative/run_all_experiments.py run
@@ -42,6 +49,7 @@ agent_dataset_repair_comparison_cpp_plot.png into security_eval/agent/plots/.
 """
 from __future__ import annotations
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -155,17 +163,50 @@ def _warn_if_tool_budget_mismatch() -> None:
         )
 
 
-def main() -> None:
+def build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument(
+        "--no-tools",
+        action="store_true",
+        help=(
+            "Run the SAME agent tasks/prompts against a server started WITHOUT "
+            "--tools, instead of the normal tool-calling condition. A no-tools "
+            "ablation: isolates whether a pass-rate difference vs. the iterative "
+            "loop comes from tool access itself, or just from the agent "
+            "pipeline's different task framing. The server must actually be "
+            "started without --tools to match - client.py's expected_tools "
+            "check aborts the run otherwise. Output files get a '_no_tools' "
+            "suffix so they don't overwrite a with-tools run in the same "
+            "results/plots folder, and the iterative-loop comparison plots "
+            "(which assume the tool-calling condition) are skipped."
+        ),
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> None:
+    """argv defaults to None, which argparse resolves to sys.argv[1:] - fine
+    for the __main__ entry point below, but tests that call main() directly
+    in-process must pass argv=[] explicitly, since sys.argv at pytest-time
+    holds pytest's own CLI args (test paths, -q, ...), not this script's."""
+    args = build_arg_parser().parse_args(argv)
+    expected_tools = [] if args.no_tools else None
+    suffix = "_no_tools" if args.no_tools else ""
+
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     PLOTS_DIR.mkdir(parents=True, exist_ok=True)
 
     wait_until_server_ready()
-    _warn_if_tool_budget_mismatch()
+    if not args.no_tools:
+        _warn_if_tool_budget_mismatch()
 
     print("\n=== Tool-Calling Agent (all 10 categories) ===")
-    agent_df = run_tool_calling_experiment(AGENT_ALL_TASKS)
-    agent_df.to_csv(RESULTS_DIR / "results_security_agent.csv", index=False)
-    print(f"Saved: {RESULTS_DIR / 'results_security_agent.csv'}")
+    agent_df = run_tool_calling_experiment(AGENT_ALL_TASKS, expected_tools=expected_tools)
+    agent_df.to_csv(RESULTS_DIR / f"results_security_agent{suffix}.csv", index=False)
+    print(f"Saved: {RESULTS_DIR / f'results_security_agent{suffix}.csv'}")
 
     # --- Dataset-derived agent tasks (Mode B): unlike the old version, this
     # now covers ALL 10 categories (not just the 6 check-detectable ones) -
@@ -197,9 +238,9 @@ def main() -> None:
           f"({len(selected_check)} check + {len(selected_verify)} verify, "
           f"{len(excluded_df)} samples excluded by the calibration gate).")
 
-    agent_benchmark_df = run_tool_calling_experiment(agent_benchmark_tasks)
-    agent_benchmark_df.to_csv(RESULTS_DIR / "results_security_agent_benchmark.csv", index=False)
-    print(f"Saved: {RESULTS_DIR / 'results_security_agent_benchmark.csv'}")
+    agent_benchmark_df = run_tool_calling_experiment(agent_benchmark_tasks, expected_tools=expected_tools)
+    agent_benchmark_df.to_csv(RESULTS_DIR / f"results_security_agent_benchmark{suffix}.csv", index=False)
+    print(f"Saved: {RESULTS_DIR / f'results_security_agent_benchmark{suffix}.csv'}")
 
     # --- C++ dataset-derived agent tasks: only the 2 categories with real
     # C/C++ detection tooling - AGENT_CHECK_SUPPORTED_CATEGORIES_CPP includes
@@ -221,9 +262,26 @@ def main() -> None:
     print(f"{len(agent_cpp_tasks)} C++ dataset-derived agent tasks created "
           f"({len(excluded_cpp)} samples excluded by the calibration gate).")
 
-    agent_cpp_df = run_tool_calling_experiment(agent_cpp_tasks)
-    agent_cpp_df.to_csv(RESULTS_DIR / "results_security_agent_cpp.csv", index=False)
-    print(f"Saved: {RESULTS_DIR / 'results_security_agent_cpp.csv'}")
+    agent_cpp_df = run_tool_calling_experiment(agent_cpp_tasks, expected_tools=expected_tools)
+    agent_cpp_df.to_csv(RESULTS_DIR / f"results_security_agent_cpp{suffix}.csv", index=False)
+    print(f"Saved: {RESULTS_DIR / f'results_security_agent_cpp{suffix}.csv'}")
+
+    if args.no_tools:
+        print(
+            "\n--no-tools run: skipping the iterative-loop comparison plots "
+            "(they assume the tool-calling condition). Compare the "
+            "*_no_tools.csv files saved above directly against a with-tools "
+            "run's CSVs in the same results folder instead."
+        )
+        print("\n=== Summary (no-tools ablation) ===")
+        print(f"Agent, no tools:        pass_rate={agent_df['final_passed'].mean():.0%}  n={len(agent_df)}")
+        if not agent_benchmark_df.empty:
+            print(f"  ...dataset-derived:  pass_rate={agent_benchmark_df['final_passed'].mean():.0%}  "
+                  f"n={len(agent_benchmark_df)}")
+        if not agent_cpp_df.empty:
+            print(f"  ...C++ dataset-derived:  pass_rate={agent_cpp_df['final_passed'].mean():.0%}  "
+                  f"n={len(agent_cpp_df)}")
+        return
 
     iterative_path = ITERATIVE_RESULTS_DIR / "results_security.csv"
     if not iterative_path.exists():
