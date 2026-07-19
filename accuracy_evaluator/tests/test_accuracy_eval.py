@@ -43,7 +43,7 @@ from accuracy_eval.datasets_loader import (
     source_policy,
 )
 from accuracy_eval.extract import defines_entry_point, extract_code
-from accuracy_eval.grader import _build_program, grade
+from accuracy_eval.grader import _build_program, _strip_cpp_main, grade
 from accuracy_eval.metrics import aggregate_pass_at_k, pass_at_k
 from accuracy_eval.mock_server import MockInferenceServer
 from accuracy_eval.prompts import build_prompt
@@ -785,6 +785,59 @@ class TestCppProgramAssembly(unittest.TestCase):
                 self.assertEqual(prog.count("{"), prog.count("}"),
                                  f"{p.task_id}: unbalanced braces")
                 self.assertEqual(prog.count("int main()"), 1, p.task_id)
+
+
+class TestCppMainStripping(unittest.TestCase):
+    """The harness owns main(); a model-supplied one is a redefinition.
+
+    Agentic runs hit this constantly: to call execute_cpp the model must write a
+    complete runnable program including main(), and it keeps that main() in its
+    final answer. On a live agentic run this accounted for 117 of 145 C++
+    compile failures, scoring correct functions as syntax_error.
+    """
+
+    _AGENTIC_ANSWER = ("long strlen_(std::string s) {\n    return s.length();\n}\n\n"
+                       "int main() {\n    std::cout << strlen_(\"abc\");\n    return 0;\n}")
+
+    def test_assembled_program_has_exactly_one_main(self):
+        prog = _build_program(self._AGENTIC_ANSWER, _CPP_PROBLEM)
+        self.assertEqual(prog.count("int main()"), 1)
+        self.assertEqual(prog.count("{"), prog.count("}"))
+
+    def test_entry_point_survives_stripping(self):
+        prog = _build_program(self._AGENTIC_ANSWER, _CPP_PROBLEM)
+        self.assertIn("long strlen_(std::string s)", prog)
+
+    def test_helpers_around_main_survive(self):
+        code = ("int helper(int x) { return x; }\n"
+                "int main() { return 0; }\n"
+                "long strlen_(std::string s) { return helper(s.length()); }")
+        out = _strip_cpp_main(code)
+        self.assertIn("int helper", out)
+        self.assertIn("strlen_", out)
+        self.assertNotIn("int main", out)
+
+    def test_code_without_main_is_untouched(self):
+        code = "long strlen_(std::string s) {\n    return s.length();\n}"
+        self.assertEqual(_strip_cpp_main(code), code)
+
+    def test_braces_inside_string_literals_do_not_confuse_matching(self):
+        # MultiPL-E problems genuinely contain "{" in test data.
+        code = ('int main() { std::string s = "}{"; return 0; }\n'
+                "long strlen_(std::string s) { return 1; }")
+        out = _strip_cpp_main(code)
+        self.assertIn("strlen_", out)
+        self.assertNotIn("int main", out)
+
+    def test_truncated_main_does_not_swallow_everything(self):
+        code = "long strlen_(std::string s) { return 1; }\nint main() { std::cout <<"
+        out = _strip_cpp_main(code)
+        self.assertIn("strlen_", out)
+
+    def test_python_assembly_unaffected(self):
+        prog = _build_program("def add(a, b):\n    return a + b", _PROBLEM)
+        self.assertIn("def add(a, b)", prog)
+        self.assertIn("assert add(2, 3) == 5", prog)
 
 
 class TestCppLoader(unittest.TestCase):
