@@ -1,47 +1,86 @@
-# Running experiments on Kaggle
+# What Quantization Costs in Small Coding LLMs
 
-We keep one Kaggle notebook per model we plan to run. Each notebook clones this
-repo and runs a single script at the project root, so to run an experiment you
-just write that script, push it, and start the matching notebook.
+**How much does shrinking a coding LLM hurt it?** We tested four Qwen2.5-Coder models on code
+correctness, code security and speed, with and without tools.
 
-## Prerequisites
+`Python` · `C++` · `FastAPI` · `Hugging Face Transformers` · `GPTQ` · `Kaggle GPUs`
 
-- Access to our Kaggle group (the notebooks are shared there).
-- Your experiment committed and pushed to our remote repo.
+## My contribution
 
-## Write your experiment
+This was a three-person project. I built the **accuracy evaluator**
+([`accuracy_evaluator/`](accuracy_evaluator)), which measures whether LLM-generated code actually works:
 
-1. Copy `main.sh` from this repo and put your experiment in it (see the comments
-   in [`main.sh`](main.sh) for where things go — dependency install, which model
-   to serve, and how the script is invoked).
-2. Push your new script to our remote repo.
+- Runs generated Python and C++ in a subprocess with a timeout, against hidden tests
+- Covers **6 benchmarks and 1,521 problems per model**: HumanEval, MBPP, their EvalPlus versions, and
+  C++ from MultiPL-E
+- Classifies how code fails (wrong answer, syntax error, runtime error, timeout, no code), not just how often
+- Compares direct answers with an agentic mode where the model tests its own code first
+- Runs offline against a mock server, with a unit test suite
 
-## Run it on Kaggle
+### The bug that made every answer look correct
 
-1. Open the notebook for the model you want to run via the shared resources of
-   our Kaggle group. The **7B int4** version is the fastest.
-2. Click **Edit** (top right).
-3. In the first cell, replace `main.sh` with your script name (the `SCRIPT`
-   variable). If you pushed to a branch other than `main`, set `BRANCH` too.
-4. Click **Save Version** (top right).
-5. In the **Version name** box, enter a descriptive text, e.g.
-   *"security experiment first run with only 10 samples"*.
-6. The settings should already be correct — see the image at the bottom if you
-   want to double-check.
-7. Click **Save** (bottom right).
+HumanEval's tests define a `check()` function but never call it, so our grader ran no tests and
+**passed everything**. Checking known-correct solutions couldn't reveal this. I added the opposite check:
+submit deliberately wrong code and require it to fail. It passed all 164 HumanEval problems, which exposed
+the bug. I fixed the loader, reran the affected experiments, and kept both checks as regression tests.
 
-## While it runs
+## Results
 
-- A popup appears at the bottom left showing your active events. Wait there for
-  the experiment to finish.
-- Click the event to see the terminal output, which gives an indication of
-  progress.
-- You can run multiple experiments in parallel (the exact cap is unknown).
+![Bar chart: 4-bit quantization costs at most 0.8 points on Python benchmarks and 2.5 points on both C++ benchmarks](docs/quantization-cost.svg)
 
-## Get the results
+- **8-bit is effectively free:** 75.6% overall vs. 75.7% unquantized.
+- **4-bit costs about one point overall,** mostly in C++.
+- **Bigger and quantized beats smaller and full-precision:** the 32B 4-bit model reached 78.6%.
+- **Self-testing isn't always better:** it helped slightly in C++, but cost the unquantized 7B model 12.2
+  points on HumanEval, because it often described its solution without including the code.
 
-1. Once the experiment finishes, click on it.
-2. In the **Output** tab you can browse the file system with our repo and the
-   output files of your experiment, and download them from there.
+<details>
+<summary>Full accuracy results</summary>
 
-<!-- TODO: add the screenshot of the correct notebook settings referenced above -->
+pass@1 under greedy decoding:
+
+| Benchmark | 7B unquantized | 7B 8-bit | 7B 4-bit | 32B 4-bit |
+|---|---|---|---|---|
+| HumanEval | 86.6% | 87.2% | 86.0% | 86.6% |
+| HumanEval+ | 84.1% | 84.1% | 84.1% | 84.1% |
+| MBPP | 82.1% | 82.1% | 81.3% | 87.5% |
+| MBPP+ | 71.7% | 71.4% | 71.4% | 76.5% |
+| HumanEval-C++ | 76.4% | 76.4% | 73.9% | 81.4% |
+| MBPP-C++ | 67.0% | 66.8% | 64.5% | 68.0% |
+| **Overall** | **75.7%** | **75.6%** | **74.5%** | **78.6%** |
+
+</details>
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["Accuracy evaluator<br/>(my part)"] -->|prompt| S["Inference server<br/>FastAPI"]
+    B["Security evaluator"] -->|prompt| S
+    S --> M["Qwen2.5-Coder<br/>7B / 32B, GPTQ"]
+    S -->|generated code| A
+    S -->|generated code| B
+    A --> T["Hidden tests"]
+    B --> V["Security scanners"]
+```
+
+## Try it
+
+Requires Python 3.10+. No GPU or model needed:
+
+```bash
+pip install numpy
+cd accuracy_evaluator
+python3 run_demo.py
+```
+
+To evaluate a real model on a GPU, run `bash accuracy.sh <model-path>`. For Kaggle, see
+[docs/KAGGLE.md](docs/KAGGLE.md).
+
+## Team
+
+| | Responsible for |
+|---|---|
+| Ziya Sadigli | Accuracy evaluation |
+| Cansu Nur Kutlu | Security evaluation |
+| Jost Große Perdekamp | Inference server, Kaggle setup, performance metrics |
