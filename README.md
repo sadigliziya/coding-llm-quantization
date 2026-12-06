@@ -1,4 +1,4 @@
-# What Quantization Costs in Small Coding LLMs
+# Coding LLM Quantization Analysis
 
 **How much does shrinking a coding LLM hurt it?** We tested four Qwen2.5-Coder models on code
 correctness, code security and speed, with and without tools.
